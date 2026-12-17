@@ -1,0 +1,591 @@
+SOFTWARE REQUIREMENTS SPECIFICATION (SRS)
+DTDC Clone – Courier Booking and Tracking – Book Shipments and Track Deliveries
+1. INTRODUCTION
+1.1 Project Description
+The Courier Booking and Tracking Application is a web-based system inspired by common courier-service workflows. Customers can register, create parcel bookings, enter pickup and delivery addresses, provide parcel weight and dimensions, review estimated shipping charges, and receive a unique tracking ID. Customers can use the tracking ID to view shipment progress and delivery status and can review their booking history. Administrators or authorized operations staff manage shipments, update tracking events, and maintain shipment status from booking through pickup, transit, out-for-delivery, and delivery.
+The proposed application follows a client-server architecture using the MERN stack. React.js with Vite provides the browser interface, Node.js and Express.js expose REST APIs, and MongoDB stores application records through Mongoose models.
+1.2 Problem Statement
+Courier customers often need a clear way to book a parcel, understand shipping charges, obtain a tracking reference, and follow shipment progress. Manual booking records and inconsistent status communication can create uncertainty for customers and operational staff. A centralized courier portal can standardize booking information, tracking events, and shipment administration.
+1.3 Project Objectives
+• Provide secure customer registration and login.
+• Allow customers to create parcel bookings with pickup and delivery addresses.
+• Capture parcel weight, dimensions, contents category, and service option where configured.
+• Calculate estimated shipping charges using configurable rate rules.
+• Generate a unique tracking ID for each confirmed shipment.
+• Provide shipment tracking and delivery status history.
+• Allow authorized staff/admin to update shipment milestones and manage shipment records.
+1.4 Purpose
+The purpose of DTDC Clone – Courier Booking and Tracking is to provide a single, consistent digital environment for the primary business process described in this specification. The system is intended to reduce manual coordination, improve information visibility, maintain structured records, and provide role-appropriate access to customers, service providers or operational users, and administrators.
+The principal stakeholders are the end users who initiate and track the core transaction, the users who fulfil or process those transactions, and administrators responsible for operational oversight and content or record management.
+1.5 Scope
+Product Overview
+DTDC Clone – Courier Booking and Tracking follows the workflow:
+Customer Registers / Logs In → Enters Pickup and Delivery Details → Enters Parcel Weight and Dimensions → System Calculates Estimated Charges → Customer Confirms Booking → Tracking ID Is Generated → Pickup Is Recorded → Shipment Moves Through Transit Hubs → Out for Delivery → Delivered / Delivery Attempt Recorded → Customer Tracks Events Using Tracking ID → Admin Oversees Shipments and Operations
+The system scope includes the web application, its REST API, persistent MongoDB data, authentication and authorization, and the administrative functions described below. External services are treated as configurable dependencies and are not assumed to be integrated until selected and configured.
+Key Features
+• Authentication and Customer Management: Customer registration and login with JWT and bcrypt. Maintain customer contact details and saved address records if enabled. Operations staff and administrator accounts are provisioned by an administrator. Enforce role-based access to shipment operations.
+• Parcel Booking and Address Management: Capture sender and recipient name, phone, pickup address, delivery address, postal code, and locality. Capture parcel category, declared weight, dimensions, and optional handling instructions. Validate required fields and supported service areas. Generate a shipment booking record and unique tracking identifier.
+• Shipping Charge Calculation: Calculate an estimated charge using configured base rate, distance/zone, weight slab, and optional service charges. Display the estimate and its calculation context before confirmation. Keep rate configuration administrator-controlled. Treat third-party live rate or label integrations as optional dependencies.
+• Shipment Tracking: Allow tracking by tracking ID and, for authenticated customers, by booking history. Display current shipment status, timestamped tracking events, and available location/hub details. Support milestones such as booked, pickup scheduled, picked up, in transit, out for delivery, delivered, delivery attempted, and exception. Avoid exposing unnecessary personal address or phone details in public tracking results.
+• Operations and Shipment Updates: Provide staff with authorized shipment queues and shipment detail views. Record status events with actor, timestamp, location/hub, and remarks. Validate allowed status transitions and preserve previous events as history. Record delivery confirmation or failed delivery attempt as an operational event.
+• Administration and Reporting: Manage customer and staff accounts and access status. Manage shipment records and correct errors through audited actions. Configure service zones and shipping rate rules. View shipment counts by status and date range.
+Target Users
+• Customer: Books parcels and tracks shipments.
+• Operations Staff: Processes assigned shipments and records logistics milestones.
+• Administrator: Configures and supervises courier operations.
+Business Objectives
+• Provide secure customer registration and login.
+• Allow customers to create parcel bookings with pickup and delivery addresses.
+• Capture parcel weight, dimensions, contents category, and service option where configured.
+• Calculate estimated shipping charges using configurable rate rules.
+• Generate a unique tracking ID for each confirmed shipment.
+
+
+1.6 Definitions, Acronyms, and Abbreviations
+Term
+Description
+API
+Application Programming Interface
+JWT
+JSON Web Token
+RBAC
+Role-Based Access Control
+CRUD
+Create, Read, Update, Delete
+DB
+Database
+UI
+User Interface
+UX
+User Experience
+REST
+Representational State Transfer
+HTTPS
+Hypertext Transfer Protocol Secure
+SRS
+Software Requirements Specification
+MERN
+MongoDB, Express.js, React.js, Node.js
+JSON
+JavaScript Object Notation
+ODM
+Object Data Modeling
+SPA
+Single-Page Application
+UAT
+User Acceptance Testing
+
+
+1.7 References
+• IEEE guidance for Software Requirements Specifications and requirements engineering.
+• React.js Documentation – https://react.dev/
+• Vite Documentation – https://vite.dev/
+• Node.js Documentation – https://nodejs.org/docs/
+• Express.js Documentation – https://expressjs.com/
+• MongoDB Manual – https://www.mongodb.com/docs/
+• Mongoose Documentation – https://mongoosejs.com/docs/
+• JSON Web Token (JWT) – https://jwt.io/introduction
+• Axios Documentation – https://axios-http.com/
+• React Router Documentation – https://reactrouter.com/
+1.8 Document Overview
+This SRS defines the product context, user classes, system features, external interfaces, non-functional requirements, MongoDB data model, system architecture, use cases, risks, testing requirements, acceptance criteria, proposed screens, API endpoints, revision history, and project summary.
+2. OVERALL DESCRIPTION
+2.1 Product Perspective
+DTDC Clone – Courier Booking and Tracking is a full-stack web application composed of a React/Vite client, an Express REST API running on Node.js, and a MongoDB database accessed through Mongoose. The frontend communicates with backend endpoints over HTTPS using JSON. The backend validates requests, authenticates users, enforces role permissions, executes business rules, and reads or writes persistent records.
+External integrations may include a managed image/file storage service for photographs or documents, an email/SMS provider for transactional notifications, and a payment or other specialist provider only where the project configuration requires it. Such integrations are optional design dependencies and are not represented as confirmed functionality.
+High-Level Architecture
+
+2.2 Product Functions
+Authentication and Customer Management
+• Customer registration and login with JWT and bcrypt.
+• Maintain customer contact details and saved address records if enabled.
+• Operations staff and administrator accounts are provisioned by an administrator.
+• Enforce role-based access to shipment operations.
+Parcel Booking and Address Management
+• Capture sender and recipient name, phone, pickup address, delivery address, postal code, and locality.
+• Capture parcel category, declared weight, dimensions, and optional handling instructions.
+• Validate required fields and supported service areas.
+• Generate a shipment booking record and unique tracking identifier.
+Shipping Charge Calculation
+• Calculate an estimated charge using configured base rate, distance/zone, weight slab, and optional service charges.
+• Display the estimate and its calculation context before confirmation.
+• Keep rate configuration administrator-controlled.
+• Treat third-party live rate or label integrations as optional dependencies.
+Shipment Tracking
+• Allow tracking by tracking ID and, for authenticated customers, by booking history.
+• Display current shipment status, timestamped tracking events, and available location/hub details.
+• Support milestones such as booked, pickup scheduled, picked up, in transit, out for delivery, delivered, delivery attempted, and exception.
+• Avoid exposing unnecessary personal address or phone details in public tracking results.
+Operations and Shipment Updates
+• Provide staff with authorized shipment queues and shipment detail views.
+• Record status events with actor, timestamp, location/hub, and remarks.
+• Validate allowed status transitions and preserve previous events as history.
+• Record delivery confirmation or failed delivery attempt as an operational event.
+Administration and Reporting
+• Manage customer and staff accounts and access status.
+• Manage shipment records and correct errors through audited actions.
+• Configure service zones and shipping rate rules.
+• View shipment counts by status and date range.
+2.3 User Classes and Characteristics
+User Type
+Description
+Responsibilities
+Accessible Features
+Customer
+Books parcels and tracks shipments.
+Register/login, create parcel booking, view charges, obtain tracking ID, track shipment, view booking history.
+
+
+Operations Staff
+Processes assigned shipments and records logistics milestones.
+View authorized shipment queue, update pickup/transit/delivery events, add operational remarks.
+
+
+Administrator
+Configures and supervises courier operations.
+Manage users, shipment records, service/rate settings, staff access, and reports.
+
+
+
+
+2.4 Operating Environment
+Layer
+Proposed Environment
+Frontend
+React.js (Vite), JavaScript, React Router, Axios, Bootstrap / CSS; modern desktop and mobile browsers.
+Backend
+Node.js runtime, Express.js REST API, JWT authentication, bcrypt password hashing.
+Database
+MongoDB or MongoDB Atlas; Mongoose ODM and schema validation.
+Development
+Windows, macOS, or Linux; VS Code or equivalent; Git; npm; API testing client.
+Deployment
+Frontend hosting such as Vercel/Netlify or static web hosting; backend hosting such as Render/Railway or cloud VM/container; managed MongoDB Atlas or secured MongoDB deployment.
+
+
+2.5 Design and Implementation Constraints
+• MongoDB is the primary persistent database and Mongoose is used for data access and schema validation.
+• Protected endpoints must validate JWTs and enforce role and record-ownership rules on the server; hiding frontend controls is not sufficient authorization.
+• Passwords must be stored only as bcrypt hashes; plaintext passwords must never be persisted or logged.
+• All user-supplied data must be validated and normalized before database operations.
+• Database references and unique constraints must preserve ownership and prevent duplicate business records.
+• Photographs and uploaded files must be stored through a controlled media-storage mechanism; file type and size restrictions must be enforced.
+• Secrets, database credentials, JWT signing keys, and provider credentials must be stored in environment configuration and excluded from source control.
+• The application must use HTTPS in production and configure CORS for approved frontend origins.
+2.6 Assumptions and Dependencies
+• Users have access to a supported browser and an internet connection.
+• Users provide accurate contact, location, and transaction information.
+• Administrators maintain valid catalogue, rate, profile, or operational configuration data as applicable.
+• MongoDB and the backend hosting environment are available and correctly configured.
+• Any media storage, email/SMS, payment, map, or external service integration depends on a provider selected during implementation.
+• The business rules and service policies described here are proposed requirements and must be confirmed by the project owner before production release.
+3. SYSTEM FEATURES / FUNCTIONAL REQUIREMENTS
+The following functional requirements define observable system behaviour. Priorities indicate implementation importance and are not evidence that the functionality has already been implemented.
+FR-1: Customer Registration and Login
+Description: The system shall support customer registration and login for the specified actor.
+Actor: Visitor / Customer
+Inputs: Name, email, phone, password
+Processing: Validate fields and unique email; hash password; issue JWT on login.
+Outputs: Customer account and authenticated session.
+Priority: High
+FR-2: Create Parcel Booking
+Description: The system shall support create parcel booking for the specified actor.
+Actor: Customer
+Inputs: Sender/recipient details, pickup/delivery address, parcel type, weight, dimensions, service type
+Processing: Validate addresses and parcel limits; calculate estimated charge; create shipment booking.
+Outputs: Booking confirmation and tracking ID.
+Priority: High
+FR-3: Calculate Shipping Charges
+Description: The system shall support calculate shipping charges for the specified actor.
+Actor: Customer / System
+Inputs: Origin, destination, weight, dimensions, service type
+Processing: Match configured zone and rate rules; calculate estimated amount and return breakdown.
+Outputs: Estimated shipping charge.
+Priority: High
+FR-4: Generate Tracking ID
+Description: The system shall support generate tracking id for the specified actor.
+Actor: System
+Inputs: New confirmed shipment record
+Processing: Generate collision-resistant unique tracking reference and persist with shipment.
+Outputs: Unique tracking ID.
+Priority: High
+FR-5: Track Shipment
+Description: The system shall support track shipment for the specified actor.
+Actor: Customer / Public tracking visitor
+Inputs: Tracking ID
+Processing: Find shipment; retrieve current status and chronological tracking events; mask private details.
+Outputs: Shipment progress and delivery status.
+Priority: High
+FR-6: View Booking History
+Description: The system shall support view booking history for the specified actor.
+Actor: Customer
+Inputs: Authenticated customer account
+Processing: Retrieve only shipments owned by customer with pagination and status filters.
+Outputs: Customer shipment history.
+Priority: Medium
+FR-7: Update Shipment Status
+Description: The system shall support update shipment status for the specified actor.
+Actor: Operations Staff
+Inputs: Shipment ID, status, location/hub, remarks
+Processing: Authorize staff assignment or role; validate transition; append tracking event; update current status.
+Outputs: Updated shipment status and event history.
+Priority: High
+FR-8: Record Delivery Outcome
+Description: The system shall support record delivery outcome for the specified actor.
+Actor: Operations Staff
+Inputs: Shipment ID, delivered/attempted outcome, timestamp, remarks
+Processing: Verify shipment is out for delivery or eligible state; record delivery event and confirmation metadata.
+Outputs: Delivered or delivery-attempt status.
+Priority: High
+FR-9: Manage Rate Rules
+Description: The system shall support manage rate rules for the specified actor.
+Actor: Administrator
+Inputs: Zone, service type, base/per-kg rates, effective dates
+Processing: Validate rates and effective period; activate configured rule; preserve prior rule history where required.
+Outputs: Updated rate configuration.
+Priority: Medium
+FR-10: Manage Users and Shipments
+Description: The system shall support manage users and shipments for the specified actor.
+Actor: Administrator
+Inputs: User/shipment identifiers and authorized actions
+Processing: Review records; apply permitted status/account changes with audit metadata.
+Outputs: Updated operational records.
+Priority: High
+4. EXTERNAL INTERFACE REQUIREMENTS
+4.1 User Interfaces
+The application shall provide responsive, role-appropriate screens with consistent navigation, readable forms, validation messages, loading indicators, empty states, confirmation prompts, and error feedback. Forms shall identify mandatory fields and display field-level validation where practical.
+Major screens shall include:
+• Customer Registration and Login
+• Customer Dashboard
+• Parcel Booking Form
+• Address Management
+• Shipping Charge Estimate
+• Booking Confirmation and Tracking ID
+• Public Shipment Tracking
+• My Shipments and Shipment Details
+• Staff Shipment Queue
+• Shipment Event Update
+• Delivery Outcome Form
+• Admin Dashboard and Rate Management
+4.2 Hardware Interfaces
+No specialized hardware is required. The application shall operate on smartphones, tablets, laptops, and desktop computers with a supported web browser and network connectivity. Camera access is not mandatory; photographs may be selected from local device storage.
+4.3 Software Interfaces
+The frontend uses React.js, Vite, React Router, Axios, and Bootstrap/CSS. The backend uses Node.js and Express.js and exposes JSON-based REST endpoints. MongoDB stores application records and Mongoose defines schemas, validation, and references. Optional provider interfaces are limited to integrations selected during implementation, such as media storage, email/SMS, payment, maps, or external service data.
+4.4 Communication Interfaces
+The browser communicates with the backend through REST endpoints over HTTPS using JSON request and response bodies. JWTs are transmitted using a secure authorization mechanism, preferably an HttpOnly secure cookie or an appropriately protected bearer-token strategy. Provider webhooks, if used, must be authenticated and validated. Production communication must use TLS.
+5. NON-FUNCTIONAL REQUIREMENTS
+Performance Requirements
+Under normal network and expected academic-project load, standard read APIs should target a response time below 500 ms at the 95th percentile, excluding third-party latency. Main catalogue/dashboard pages should target an initial usable load within approximately 2–3 seconds. Search endpoints shall paginate and limit result sizes. These are proposed targets to be verified through testing.
+Security Requirements
+Use bcrypt password hashing, JWT authentication, server-side RBAC, ownership checks, HTTPS, input validation, output encoding, secure CORS configuration, rate limiting on authentication and public tracking/search endpoints where appropriate, and secret management through environment variables. Never expose password hashes, private addresses, or unnecessary personal data.
+Error Handling and Reliability
+Use centralized Express error middleware and consistent API error responses. The frontend shall show actionable but non-sensitive error messages. Database connection failures, invalid transitions, unavailable media/provider services, and request timeouts shall be handled without corrupting core records.
+Availability Requirements
+The application should be available during normal operating periods subject to hosting, database, network, and configured provider availability. Deployment should include health checks, monitored logs, and documented backup/recovery procedures.
+Scalability Requirements
+Use stateless API instances where practical, pagination, indexed MongoDB queries, bounded file uploads, and separation of frontend, backend, and database deployment. The data model should support growth in users and project-specific transactional records.
+Maintainability Requirements
+Use feature-based frontend and backend modules, reusable React components, MVC-style separation of routes/controllers/services/models, centralized validation and error handling, environment-specific configuration, version control, and documented API contracts.
+Usability Requirements
+Provide consistent navigation, responsive layouts, clear labels, accessible contrast, keyboard-operable controls, field-level validation, and role-specific dashboards. Critical actions such as publishing, booking, cancellation, status changes, and return confirmation shall provide clear feedback.
+Data Integrity Requirements
+Use Mongoose schema validation, MongoDB unique indexes, referential checks, allowed status enums, ownership validation, and safe multi-document update strategies. Critical booking or inventory allocation operations must avoid duplicate or conflicting transactions.
+6. DATABASE REQUIREMENTS
+MongoDB shall store the system's persistent data. ObjectId values shall be used as primary identifiers unless an externally meaningful unique identifier is specified. Mongoose schemas shall define required fields, types, enumerations, defaults, timestamps, and references.
+1. users
+Purpose: Customer, staff and admin identities
+Important fields: _id:ObjectId, name:String, email:String, passwordHash:String, phone:String, role:String, isActive:Boolean, createdAt:Date
+Relationships and validation: Unique email; role enum customer/staff/admin.
+2. addresses
+Purpose: Saved pickup/delivery addresses
+Important fields: _id:ObjectId, userId:ObjectId, contactName:String, phone:String, line1:String, line2:String, city:String, state:String, postalCode:String, country:String, label:String
+Relationships and validation: Reference users._id; index userId.
+3. shipments
+Purpose: Parcel booking master record
+Important fields: _id:ObjectId, trackingId:String, customerId:ObjectId, pickupAddress:Object, deliveryAddress:Object, parcelType:String, weightKg:Number, dimensions:Object, serviceType:String, estimatedCharge:Number, paymentStatus:String, currentStatus:String, createdAt:Date
+Relationships and validation: Unique trackingId; references users; indexes customerId, currentStatus, createdAt.
+4. trackingEvents
+Purpose: Chronological shipment milestones
+Important fields: _id:ObjectId, shipmentId:ObjectId, status:String, location:String, hubCode:String, remarks:String, updatedBy:ObjectId, eventAt:Date
+Relationships and validation: Reference shipments and users; compound index shipmentId + eventAt.
+5. rateRules
+Purpose: Configurable shipping charge rules
+Important fields: _id:ObjectId, zone:String, serviceType:String, baseCharge:Number, perKgCharge:Number, minCharge:Number, effectiveFrom:Date, isActive:Boolean
+Relationships and validation: Indexes zone + serviceType + isActive.
+6. shipmentAssignments
+Purpose: Optional staff/route assignment records
+Important fields: _id:ObjectId, shipmentId:ObjectId, staffId:ObjectId, assignedAt:Date, assignmentStatus:String
+Relationships and validation: References shipments and users; index staffId + assignmentStatus.
+7. adminAuditLogs
+Purpose: Administrative changes
+Important fields: _id:ObjectId, adminId:ObjectId, entityType:String, entityId:ObjectId, action:String, reason:String, createdAt:Date
+Relationships and validation: References users; index entityType + entityId.
+General database rules
+• Use unique indexes for email, tracking IDs, booking codes, SKUs, and other business identifiers as applicable.
+• Index frequently queried fields such as ownership IDs, status, creation date, category, location, and date ranges.
+• Use references for independently managed entities and embed small immutable snapshots where a transaction must preserve the values used at booking time.
+• Apply pagination and projection to avoid returning unbounded or sensitive records.
+• Use MongoDB transactions or atomic conditional updates for operations that allocate scarce inventory or prevent conflicting bookings, where supported by the deployment topology.
+• Back up production data and test restoration procedures.
+7. SYSTEM ARCHITECTURE
+The application follows a layered MERN architecture. The browser renders the user interface, the Express API applies authentication and business rules, and MongoDB persists user, catalogue, and transaction data. Optional external services are isolated behind backend service modules.
+1. Client (Frontend)
+React.js with Vite provides the presentation layer. React Router manages page navigation, Axios sends API requests, and reusable components render forms, dashboards, search results, tables, and status timelines. The client must not be treated as the enforcement point for authorization.
+2. Backend (Server)
+Node.js and Express.js provide REST endpoints. Routes map requests to controllers and service functions. Middleware validates JWTs, enforces roles and ownership, validates request data, and handles errors. Business rules are implemented on the server to maintain consistency.
+3. Database
+MongoDB stores the collections listed in Section 6. Mongoose provides schemas, model methods, validation, and relationship population where appropriate. Indexes support common lookups and unique business constraints.
+4. External Services
+External media storage, notification providers, payment gateways, or other specialist services may be connected where selected. They are optional and must be documented with credentials, callback validation, timeout behaviour, and failure handling before integration.
+5. Technology Stack
+Component
+Technology / Responsibility
+Frontend
+React.js (Vite), React Router, Axios, Bootstrap/CSS
+Backend
+Node.js, Express.js, REST API, middleware, MVC separation
+Database
+MongoDB, MongoDB Atlas where hosted, Mongoose
+Authentication
+JWT, bcrypt, role-based authorization
+Deployment
+Frontend hosting + backend service/container + secured MongoDB deployment
+
+
+6. Deployment
+The frontend, backend, and database should be configured as separate deployment components. The frontend is built into static assets and hosted on a web platform or web server. The backend runs as a Node.js service with production environment variables. MongoDB is hosted in a managed or secured database environment. HTTPS, CORS, secrets, logs, backups, and health checks must be configured before release.
+7. Core Application Workflow
+Customer Registers / Logs In → Enters Pickup and Delivery Details → Enters Parcel Weight and Dimensions → System Calculates Estimated Charges → Customer Confirms Booking → Tracking ID Is Generated → Pickup Is Recorded → Shipment Moves Through Transit Hubs → Out for Delivery → Delivered / Delivery Attempt Recorded → Customer Tracks Events Using Tracking ID → Admin Oversees Shipments and Operations
+System Architecture Diagram
+
+The diagram shows user roles interacting with the React client. Requests pass to the Express API, where authentication and role checks are applied before business services access MongoDB. Optional external services are accessed through backend integration modules.
+
+
+
+
+
+
+
+
+Entity Relationship (ER) Diagram
+
+The logical relationship diagram summarizes the principal collections and their association through ObjectId references. The primary account collection links to project-specific records; transactional records link to their associated catalogue, user, and event or detail collections. The detailed fields and validation rules are defined in Section 6.
+User Workflow / Application Flow Diagram
+
+The workflow diagram summarizes the typical journey from account access through the main project transaction and its completion. Role-specific actions and exceptions are elaborated in the functional requirements and use cases.
+8. USE CASES
+UC-1: Register and Log In
+Actor: Visitor / Customer
+Preconditions: Registration or login page is available.
+Main Flow: Enter account details → system validates and creates account → login verifies credentials and issues JWT.
+Alternative Flow: Duplicate email, invalid input or inactive account prevents access.
+Postconditions: Customer session is established.
+UC-2: Book a Parcel
+Actor: Customer
+Preconditions: Customer is authenticated and service area is supported.
+Main Flow: Enter pickup and delivery addresses → enter parcel details → system validates and calculates estimate → customer confirms → shipment is created.
+Alternative Flow: Unsupported postal code, invalid weight or incomplete address blocks booking.
+Postconditions: Booking reference and tracking ID are generated.
+UC-3: Track Shipment
+Actor: Customer / Public Visitor
+Preconditions: A valid tracking ID exists.
+Main Flow: Enter tracking ID → system retrieves shipment and event history → current status and timeline are displayed.
+Alternative Flow: Unknown tracking ID returns a safe not-found response; private details remain masked.
+Postconditions: Shipment tracking information is displayed.
+UC-4: Process Pickup and Transit
+Actor: Operations Staff
+Preconditions: Staff is authenticated and authorized for shipment.
+Main Flow: Open assigned shipment → record pickup → append transit/hub events as shipment moves.
+Alternative Flow: Invalid status transition or unauthorized staff action is rejected.
+Postconditions: Shipment status and event timeline are updated.
+UC-5: Complete Delivery
+Actor: Operations Staff
+Preconditions: Shipment is eligible for delivery processing.
+Main Flow: Record delivery outcome and timestamp → system validates state → marks delivered or delivery attempted.
+Alternative Flow: A shipment not in an eligible state cannot be marked delivered without authorized correction.
+Postconditions: Final delivery event is recorded.
+UC-6: Configure Shipping Rates
+Actor: Administrator
+Preconditions: Administrator is authenticated.
+Main Flow: Open rate configuration → create or update zone/service rates → system validates effective dates and amounts.
+Alternative Flow: Negative rates or overlapping invalid rules are rejected.
+Postconditions: Active rate configuration is updated.
+9. RISK ANALYSIS
+Risk
+Impact
+Mitigation Strategy
+Incorrect address or postal code
+High
+Validate required address fields and supported service zones; provide confirmation before booking.
+Incorrect shipping charge estimate
+High
+Use versioned configurable rate rules, show estimate basis, and reconcile any final operational charge.
+Tracking event delays or omissions
+High
+Require event recording at operational milestones and monitor shipments without recent updates.
+Unauthorized shipment status changes
+High
+Apply role/assignment checks, allowed state transitions, and audit logs.
+Tracking ID guessing or enumeration
+Medium
+Use sufficiently random unique identifiers, rate-limit public tracking, and mask personal details.
+Loss of shipment history
+High
+Back up shipment and event collections and retain append-only tracking history.
+External courier/payment integration failure
+Medium
+Keep integrations optional, use retry/idempotency patterns, and clearly distinguish local status from provider status.
+
+
+10. TESTING REQUIREMENTS
+Unit Testing
+Test React components, form validation, backend controllers and services, authentication utilities, data models, business rules, calculation logic, search filters, and status-transition validation. Mock provider dependencies where applicable.
+Integration Testing
+Test React-to-Express communication, Express-to-MongoDB persistence, JWT-protected routes, role/ownership middleware, file/media handling, and optional payment/notification/provider callbacks.
+System Testing
+Execute complete end-to-end workflows: registration and login; the main discovery and booking/transaction flow; status tracking; customer history; administrative management; and all permitted role transitions.
+Edge Case Testing
+Test missing and malformed fields, duplicate accounts, invalid identifiers, boundary dates and numeric values, unavailable inventory/slots, duplicate requests, concurrent booking attempts, unauthorized access, invalid status transitions, database outages, provider timeouts, and empty search results.
+User Acceptance Testing (UAT)
+Ask representative users for each role to complete the documented workflows. Confirm that outputs, status labels, permissions, and error messages meet the project owner's acceptance expectations.
+11. ACCEPTANCE CRITERIA
+• All high-priority functional requirements are implemented and verified.
+• Users can register and authenticate securely; passwords are never stored in plaintext.
+• Role-based access and record ownership are enforced by backend APIs.
+• All core forms validate required fields, types, ranges, and business constraints.
+• The primary project workflow can be completed from initiation through its final status.
+• Search, filtering, and detail views return accurate records and handle empty results.
+• MongoDB collections, references, unique indexes, and validation rules support the documented workflows.
+• Administrative functions are restricted to authorized accounts and critical changes are traceable.
+• The user interface is responsive on supported desktop, tablet, and mobile screen sizes.
+• Error handling covers invalid requests, database failures, and optional provider failures without exposing sensitive details.
+• Proposed performance targets are measured under a documented test workload.
+• No critical or high-severity security or functional defects remain open at acceptance.
+12. APPENDICES
+Appendix A – Screens
+• Customer Registration and Login
+• Customer Dashboard
+• Parcel Booking Form
+• Address Management
+• Shipping Charge Estimate
+• Booking Confirmation and Tracking ID
+• Public Shipment Tracking
+• My Shipments and Shipment Details
+• Staff Shipment Queue
+• Shipment Event Update
+• Delivery Outcome Form
+• Admin Dashboard and Rate Management
+Appendix B – API Endpoints
+The following endpoints are proposed REST API contracts derived from the requirements. Exact request schemas, pagination parameters, response envelopes, and provider callbacks shall be finalized during implementation.
+Method
+Endpoint
+Description
+Access Role
+POST
+/api/auth/register
+Register customer
+Public
+POST
+/api/auth/login
+Authenticate user
+Public
+GET
+/api/auth/me
+Get current user
+Authenticated
+GET
+/api/addresses
+List own saved addresses
+Customer
+POST
+/api/addresses
+Save an address
+Customer
+PATCH
+/api/addresses/:id
+Update own address
+Customer
+DELETE
+/api/addresses/:id
+Delete own address
+Customer
+POST
+/api/shipments/quote
+Calculate estimated shipping charge
+Customer
+POST
+/api/shipments
+Create parcel booking and tracking ID
+Customer
+GET
+/api/shipments/my
+List own shipment bookings
+Customer
+GET
+/api/shipments/:id
+Get own shipment details
+Customer/Admin/Assigned Staff
+GET
+/api/tracking/:trackingId
+Public tracking lookup with masked details
+Public
+GET
+/api/staff/shipments
+List authorized shipment queue
+Staff
+POST
+/api/staff/shipments/:id/events
+Append tracking event
+Staff
+PATCH
+/api/staff/shipments/:id/status
+Update shipment status
+Staff
+POST
+/api/staff/shipments/:id/delivery-outcome
+Record delivery outcome
+Staff
+GET
+/api/admin/shipments
+Search/manage shipments
+Admin
+PATCH
+/api/admin/shipments/:id
+Correct shipment record with audit
+Admin
+GET
+/api/admin/rates
+List rate rules
+Admin
+POST
+/api/admin/rates
+Create rate rule
+Admin
+PATCH
+/api/admin/rates/:id
+Update rate rule
+Admin
+GET
+/api/admin/users
+List platform users
+Admin
+PATCH
+/api/admin/users/:id/status
+Activate/deactivate user
+Admin
+
+
+Appendix C – Revision History
+Version
+Date
+Author
+Changes
+1.0
+04/12/2026
+Project Team
+Initial project-specific SRS prepared using the AgriTech-SRS document as the formatting and structural reference.
+
+
+PROJECT SUMMARY
+The Courier Booking and Tracking Application provides a digital workflow for parcel booking and shipment visibility. Customers enter pickup and delivery details, parcel dimensions and weight, receive an estimated shipping charge, and obtain a unique tracking ID. Customers can follow timestamped shipment milestones, while operations staff update pickup, transit, delivery, and exception events and administrators supervise users, shipments, and rate rules. The proposed solution uses React.js/Vite, Node.js, Express.js, MongoDB, Mongoose, REST APIs, JWT, bcrypt, Axios, React Router, and Bootstrap/CSS. It improves booking consistency, traceability, and customer access to shipment progress.
+This document is a proposed requirements baseline. Project stakeholders should review business policies, optional integrations, data retention rules, and operational workflows before implementation. Any approved change should be reflected in a controlled revision of this SRS.

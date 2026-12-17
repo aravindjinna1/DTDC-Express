@@ -1,0 +1,6 @@
+{
+  "name": "DTDC Express — Courier Booking & Tracking",
+  "description": "Book parcel pickups, calculate shipping rates, and track deliveries from origin hub to doorstep.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

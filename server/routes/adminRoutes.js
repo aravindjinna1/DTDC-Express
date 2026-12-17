@@ -1,0 +1,361 @@
+import express from 'express';
+import bcrypt from 'bcryptjs';
+import mongoose from 'mongoose';
+import {
+  AdminAuditLog,
+  RateRule,
+  Shipment,
+  ShipmentAssignment,
+  TrackingEvent,
+  User,
+} from '../models/index.js';
+import { authenticate, requireRole, safeText } from '../middleware/auth.js';
+import { SERVICE_TYPES, SHIPMENT_STATUSES, ZONES } from '../../src/shared/shippingRules.js';
+
+const router = express.Router();
+
+router.use(authenticate, requireRole('admin'));
+
+router.get('/shipments', async (req, res, next) => {
+  try {
+    const status = safeText(req.query.status, 40);
+    const search = safeText(req.query.search, 80);
+    const fromDate = safeText(req.query.fromDate, 32);
+    const toDate = safeText(req.query.toDate, 32);
+
+    const filter = {};
+    if (status && status !== 'All' && SHIPMENT_STATUSES.includes(status)) {
+      filter.currentStatus = status;
+    }
+    if (fromDate || toDate) {
+      filter.createdAt = {};
+      if (fromDate) filter.createdAt.$gte = new Date(fromDate);
+      if (toDate) {
+        const end = new Date(toDate);
+        end.setHours(23, 59, 59, 999);
+        filter.createdAt.$lte = end;
+      }
+    }
+    if (search) {
+      const escaped = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      filter.$or = [
+        { trackingId: { $regex: escaped, $options: 'i' } },
+        { 'pickupAddress.city': { $regex: escaped, $options: 'i' } },
+        { 'deliveryAddress.city': { $regex: escaped, $options: 'i' } },
+        { 'deliveryAddress.contactName': { $regex: escaped, $options: 'i' } },
+      ];
+    }
+
+    const [shipments, allMatchingForStats] = await Promise.all([
+      Shipment.find(filter)
+        .populate('customerId', 'name email phone')
+        .sort({ createdAt: -1 })
+        .limit(100)
+        .lean(),
+      Shipment.find(filter.createdAt ? { createdAt: filter.createdAt } : {})
+        .select('currentStatus estimatedCharge')
+        .lean(),
+    ]);
+
+    const statusCounts = {};
+    for (const s of SHIPMENT_STATUSES) statusCounts[s] = 0;
+    let totalRevenue = 0;
+    for (const item of allMatchingForStats) {
+      statusCounts[item.currentStatus] = (statusCounts[item.currentStatus] || 0) + 1;
+      totalRevenue += Number(item.estimatedCharge) || 0;
+    }
+
+    res.json({
+      shipments,
+      stats: {
+        totalShipments: allMatchingForStats.length,
+        totalRevenue,
+        statusCounts,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.patch('/shipments/:id', async (req, res, next) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid shipment identifier.' });
+    }
+    const shipment = await Shipment.findById(req.params.id);
+    if (!shipment) {
+      return res.status(404).json({ error: 'Shipment not found.' });
+    }
+
+    const reason = safeText(req.body?.reason, 400);
+    if (!reason || reason.length < 4) {
+      return res.status(400).json({ error: 'An administrative reason (at least 4 characters) is required for audited edits.' });
+    }
+
+    const actions = [];
+    const nextStatus = safeText(req.body?.currentStatus, 40);
+    if (nextStatus && SHIPMENT_STATUSES.includes(nextStatus) && nextStatus !== shipment.currentStatus) {
+      const prev = shipment.currentStatus;
+      shipment.currentStatus = nextStatus;
+      actions.push(`Status corrected ${prev} -> ${nextStatus}`);
+
+      await TrackingEvent.create({
+        shipmentId: shipment._id,
+        status: nextStatus,
+        location: safeText(req.body?.location, 120) || 'Operations Control Desk',
+        hubCode: 'ADM-OPS',
+        remarks: `Admin override: ${reason}`,
+        updatedBy: req.user._id,
+        eventAt: new Date(),
+      });
+    }
+
+    if (typeof req.body?.handlingInstructions === 'string') {
+      shipment.handlingInstructions = safeText(req.body.handlingInstructions, 300);
+      actions.push('Updated handling instructions');
+    }
+
+    const assignStaffId = safeText(req.body?.assignStaffId, 40);
+    if (assignStaffId && mongoose.isValidObjectId(assignStaffId)) {
+      const staff = await User.findOne({ _id: assignStaffId, role: 'staff', isActive: true }).lean();
+      if (!staff) {
+        return res.status(400).json({ error: 'Selected staff member is not active.' });
+      }
+      await ShipmentAssignment.findOneAndUpdate(
+        { shipmentId: shipment._id },
+        { $set: { staffId: staff._id, assignedAt: new Date(), assignmentStatus: 'Assigned' } },
+        { upsert: true }
+      );
+      actions.push(`Assigned to ${staff.name}`);
+    }
+
+    await shipment.save();
+
+    await AdminAuditLog.create({
+      adminId: req.user._id,
+      entityType: 'Shipment',
+      entityId: shipment._id,
+      action: actions.join('; ') || 'Edited shipment record',
+      reason,
+    });
+
+    res.json({ shipment });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/rates', async (req, res, next) => {
+  try {
+    const rates = await RateRule.find().sort({ zone: 1, serviceType: 1, updatedAt: -1 }).lean();
+    res.json({ rates });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/rates', async (req, res, next) => {
+  try {
+    const zone = safeText(req.body?.zone, 40);
+    const serviceType = safeText(req.body?.serviceType, 40);
+    const baseCharge = Number(req.body?.baseCharge);
+    const perKgCharge = Number(req.body?.perKgCharge);
+    const minCharge = Number(req.body?.minCharge);
+    const isActive = req.body?.isActive !== false;
+
+    if (!ZONES.includes(zone) || !SERVICE_TYPES.includes(serviceType)) {
+      return res.status(400).json({ error: 'Valid shipping zone and service type are required.' });
+    }
+    if (
+      !Number.isFinite(baseCharge) ||
+      baseCharge < 0 ||
+      !Number.isFinite(perKgCharge) ||
+      perKgCharge < 0 ||
+      !Number.isFinite(minCharge) ||
+      minCharge < 0
+    ) {
+      return res.status(400).json({ error: 'Rate amounts must be non-negative numbers.' });
+    }
+
+    if (isActive) {
+      await RateRule.updateMany({ zone, serviceType, isActive: true }, { $set: { isActive: false } });
+    }
+
+    const rate = await RateRule.create({
+      zone,
+      serviceType,
+      baseCharge,
+      perKgCharge,
+      minCharge,
+      effectiveFrom: req.body?.effectiveFrom ? new Date(req.body.effectiveFrom) : new Date(),
+      isActive,
+    });
+
+    await AdminAuditLog.create({
+      adminId: req.user._id,
+      entityType: 'RateRule',
+      entityId: rate._id,
+      action: `Created ${zone} / ${serviceType} rate rule`,
+      reason: `Base ₹${baseCharge}, Per kg ₹${perKgCharge}, Min ₹${minCharge}`,
+    });
+
+    res.status(201).json({ rate });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.patch('/rates/:id', async (req, res, next) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid rate rule identifier.' });
+    }
+    const rate = await RateRule.findById(req.params.id);
+    if (!rate) {
+      return res.status(404).json({ error: 'Rate rule not found.' });
+    }
+
+    if (req.body?.baseCharge !== undefined) {
+      const val = Number(req.body.baseCharge);
+      if (!Number.isFinite(val) || val < 0) return res.status(400).json({ error: 'Base charge cannot be negative.' });
+      rate.baseCharge = val;
+    }
+    if (req.body?.perKgCharge !== undefined) {
+      const val = Number(req.body.perKgCharge);
+      if (!Number.isFinite(val) || val < 0) return res.status(400).json({ error: 'Per-kg charge cannot be negative.' });
+      rate.perKgCharge = val;
+    }
+    if (req.body?.minCharge !== undefined) {
+      const val = Number(req.body.minCharge);
+      if (!Number.isFinite(val) || val < 0) return res.status(400).json({ error: 'Minimum charge cannot be negative.' });
+      rate.minCharge = val;
+    }
+    if (typeof req.body?.isActive === 'boolean') {
+      if (req.body.isActive) {
+        await RateRule.updateMany(
+          { zone: rate.zone, serviceType: rate.serviceType, _id: { $ne: rate._id } },
+          { $set: { isActive: false } }
+        );
+      }
+      rate.isActive = req.body.isActive;
+    }
+
+    await rate.save();
+
+    await AdminAuditLog.create({
+      adminId: req.user._id,
+      entityType: 'RateRule',
+      entityId: rate._id,
+      action: `Updated ${rate.zone} / ${rate.serviceType} rate`,
+      reason: `Base ₹${rate.baseCharge}, Per kg ₹${rate.perKgCharge}, Active: ${rate.isActive}`,
+    });
+
+    res.json({ rate });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/users', async (req, res, next) => {
+  try {
+    const users = await User.find().select('-passwordHash').sort({ createdAt: -1 }).lean();
+    res.json({ users });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/users', async (req, res, next) => {
+  try {
+    const name = safeText(req.body?.name, 100);
+    const email = safeText(req.body?.email, 140).toLowerCase();
+    const phone = safeText(req.body?.phone, 24);
+    const role = safeText(req.body?.role, 20);
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+
+    if (!name || !email || !phone || password.length < 6) {
+      return res.status(400).json({ error: 'Name, email, phone, and password (min 6 chars) are required.' });
+    }
+    if (!['customer', 'staff', 'admin'].includes(role)) {
+      return res.status(400).json({ error: 'Role must be customer, staff, or admin.' });
+    }
+    const exists = await User.exists({ email });
+    if (exists) {
+      return res.status(409).json({ error: 'A user with this email already exists.' });
+    }
+
+    const passwordHash = await bcrypt.hash(password, 10);
+    const created = await User.create({
+      name,
+      email,
+      phone,
+      role,
+      passwordHash,
+      isActive: true,
+    });
+
+    await AdminAuditLog.create({
+      adminId: req.user._id,
+      entityType: 'User',
+      entityId: created._id,
+      action: `Provisioned ${role} account`,
+      reason: `Created user ${email}`,
+    });
+
+    const safeUser = created.toObject();
+    delete safeUser.passwordHash;
+    res.status(201).json({ user: safeUser });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.patch('/users/:id/status', async (req, res, next) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid user identifier.' });
+    }
+    if (String(req.params.id) === String(req.user._id)) {
+      return res.status(400).json({ error: 'You cannot deactivate your own active administrator account.' });
+    }
+    const isActive = Boolean(req.body?.isActive);
+    const updated = await User.findByIdAndUpdate(
+      req.params.id,
+      { $set: { isActive } },
+      { new: true }
+    )
+      .select('-passwordHash')
+      .lean();
+    if (!updated) {
+      return res.status(404).json({ error: 'User not found.' });
+    }
+
+    await AdminAuditLog.create({
+      adminId: req.user._id,
+      entityType: 'User',
+      entityId: updated._id,
+      action: isActive ? 'Activated user account' : 'Deactivated user account',
+      reason: safeText(req.body?.reason, 300) || `Updated account status for ${updated.email}`,
+    });
+
+    res.json({ user: updated });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/audit-logs', async (req, res, next) => {
+  try {
+    const logs = await AdminAuditLog.find()
+      .populate('adminId', 'name email')
+      .sort({ createdAt: -1 })
+      .limit(50)
+      .lean();
+    res.json({ logs });
+  } catch (err) {
+    next(err);
+  }
+});
+
+export default router;

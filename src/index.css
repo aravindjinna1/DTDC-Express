@@ -1,0 +1,152 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --bg-canvas: #FAF8FA;
+    --bg-surface: #FFFFFF;
+    --bg-recessed: #F3EEF2;
+    --ink-primary: #1C1520;
+    --ink-secondary: #5C5162;
+    --ink-muted: #8C8092;
+    --magenta-primary: #C02669;
+    --magenta-hover: #A61D59;
+    --magenta-soft: #FDF2F7;
+    --magenta-ink: #831843;
+  }
+
+  .dark {
+    --bg-canvas: #2E3038;
+    --bg-surface: #3B3E48;
+    --bg-recessed: #474B57;
+    --ink-primary: #F5F2F7;
+    --ink-secondary: #D8D6E0;
+    --ink-muted: #B8BAC6;
+    --magenta-primary: #E13A82;
+    --magenta-hover: #C02669;
+    --magenta-soft: rgba(244, 114, 182, 0.16);
+    --magenta-ink: #F9A8D4;
+    color-scheme: dark;
+  }
+
+  html {
+    font-family: 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    background-color: var(--bg-canvas);
+    color: var(--ink-primary);
+    scroll-behavior: smooth;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  }
+
+  .font-mono-tabular {
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Signature soft human-crafted shadows without noisy card borders */
+.shadow-card {
+  box-shadow:
+    0 2px 8px -2px rgba(28, 21, 32, 0.04),
+    0 10px 28px -6px rgba(157, 23, 77, 0.06);
+}
+
+.dark .shadow-card {
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.10),
+    0 10px 26px -8px rgba(15, 17, 23, 0.34);
+}
+
+.shadow-card-hover {
+  transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 200ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.shadow-card-hover:hover {
+  transform: translateY(-2px);
+  box-shadow:
+    0 6px 16px -4px rgba(28, 21, 32, 0.06),
+    0 18px 40px -10px rgba(192, 38, 105, 0.13);
+}
+
+.dark .shadow-card-hover:hover {
+  transform: translateY(-2px);
+  box-shadow:
+    0 0 0 1px rgba(244, 114, 182, 0.34),
+    0 16px 34px -10px rgba(15, 17, 23, 0.44);
+}
+
+.shadow-magenta-btn {
+  box-shadow: 0 6px 18px -4px rgba(192, 38, 105, 0.38);
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1), background-color 180ms ease;
+}
+
+.shadow-magenta-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 10px 24px -4px rgba(192, 38, 105, 0.48);
+}
+
+.shadow-magenta-btn:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+.shadow-soft-btn {
+  box-shadow: 0 2px 8px -2px rgba(28, 21, 32, 0.08);
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1), background-color 180ms ease;
+}
+
+.dark .shadow-soft-btn {
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.11),
+    0 4px 12px -2px rgba(15, 17, 23, 0.24);
+}
+
+.shadow-soft-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px -3px rgba(28, 21, 32, 0.12);
+}
+
+.dark .shadow-soft-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.18),
+    0 8px 18px -3px rgba(15, 17, 23, 0.34);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shadow-card-hover:hover,
+  .shadow-magenta-btn:hover:not(:disabled),
+  .shadow-soft-btn:hover:not(:disabled) {
+    transform: none;
+  }
+}
+
+@media print {
+  body {
+    background: #FFFFFF !important;
+  }
+  header,
+  footer,
+  .no-print {
+    display: none !important;
+  }
+  .print-sheet-wrapper {
+    position: static !important;
+    background: transparent !important;
+    padding: 0 !important;
+  }
+  .print-sheet {
+    box-shadow: none !important;
+    max-width: 100% !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+}

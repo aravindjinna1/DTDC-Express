@@ -1,0 +1,759 @@
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { CheckCircle2, Plus, Search } from 'lucide-react';
+import { api, extractErrorMessage } from '../api/client.js';
+import { useAuth } from '../context/AuthContext.jsx';
+import StatusText from '../components/StatusText.jsx';
+import { SERVICE_TYPES, SHIPMENT_STATUSES, ZONES } from '../shared/shippingRules.js';
+
+export default function AdminConsolePage() {
+  const { user, authReady } = useAuth();
+  const [tab, setTab] = useState('shipments');
+  const [error, setError] = useState('');
+  const [feedback, setFeedback] = useState('');
+
+  // Shipments & stats
+  const [shipments, setShipments] = useState([]);
+  const [stats, setStats] = useState({ totalShipments: 0, totalRevenue: 0, statusCounts: {} });
+  const [shipFilter, setShipFilter] = useState({ status: 'All', search: '', fromDate: '', toDate: '' });
+  const [editingShipment, setEditingShipment] = useState(null);
+  const [editReason, setEditReason] = useState('');
+  const [editStatus, setEditStatus] = useState('');
+  const [editStaffId, setEditStaffId] = useState('');
+
+  // Rates
+  const [rates, setRates] = useState([]);
+  const [rateForm, setRateForm] = useState({
+    zone: 'Metro-to-Metro',
+    serviceType: 'Express',
+    baseCharge: '175',
+    perKgCharge: '65',
+    minCharge: '210',
+  });
+
+  // Users
+  const [users, setUsers] = useState([]);
+  const [newUser, setNewUser] = useState({
+    name: '',
+    email: '',
+    phone: '',
+    role: 'staff',
+    password: '',
+  });
+
+  // Audit logs
+  const [logs, setLogs] = useState([]);
+
+  async function loadAllAdminData() {
+    setError('');
+    try {
+      const [shipRes, rateRes, userRes, logRes] = await Promise.all([
+        api.get('/admin/shipments', { params: shipFilter }),
+        api.get('/admin/rates'),
+        api.get('/admin/users'),
+        api.get('/admin/audit-logs'),
+      ]);
+      setShipments(shipRes.data.shipments || []);
+      setStats(shipRes.data.stats || { totalShipments: 0, totalRevenue: 0, statusCounts: {} });
+      setRates(rateRes.data.rates || []);
+      setUsers(userRes.data.users || []);
+      setLogs(logRes.data.logs || []);
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    }
+  }
+
+  useEffect(() => {
+    if (user?.role === 'admin') {
+      loadAllAdminData();
+    }
+  }, [user]);
+
+  async function handleShipmentSearch(e) {
+    e.preventDefault();
+    await loadAllAdminData();
+  }
+
+  async function handleSaveCorrection(e) {
+    e.preventDefault();
+    if (!editingShipment) return;
+    setError('');
+    setFeedback('');
+    try {
+      await api.patch(`/admin/shipments/${editingShipment._id}`, {
+        currentStatus: editStatus,
+        assignStaffId: editStaffId || undefined,
+        reason: editReason,
+      });
+      setFeedback(`Audited correction applied to ${editingShipment.trackingId}.`);
+      setEditingShipment(null);
+      setEditReason('');
+      await loadAllAdminData();
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    }
+  }
+
+  async function handleCreateRate(e) {
+    e.preventDefault();
+    setError('');
+    setFeedback('');
+    try {
+      await api.post('/admin/rates', {
+        zone: rateForm.zone,
+        serviceType: rateForm.serviceType,
+        baseCharge: Number(rateForm.baseCharge),
+        perKgCharge: Number(rateForm.perKgCharge),
+        minCharge: Number(rateForm.minCharge),
+        isActive: true,
+      });
+      setFeedback(`Published active rate for ${rateForm.zone} · ${rateForm.serviceType}.`);
+      await loadAllAdminData();
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    }
+  }
+
+  async function handleToggleRate(rate) {
+    setError('');
+    setFeedback('');
+    try {
+      await api.patch(`/admin/rates/${rate._id}`, { isActive: !rate.isActive });
+      setFeedback(`Rate rule ${!rate.isActive ? 'activated' : 'deactivated'}.`);
+      await loadAllAdminData();
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    }
+  }
+
+  async function handleCreateUser(e) {
+    e.preventDefault();
+    setError('');
+    setFeedback('');
+    try {
+      await api.post('/admin/users', newUser);
+      setFeedback(`Provisioned ${newUser.role} account for ${newUser.email}.`);
+      setNewUser({ name: '', email: '', phone: '', role: 'staff', password: '' });
+      await loadAllAdminData();
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    }
+  }
+
+  async function handleToggleUserStatus(targetUser) {
+    setError('');
+    setFeedback('');
+    try {
+      await api.patch(`/admin/users/${targetUser._id}/status`, {
+        isActive: !targetUser.isActive,
+      });
+      setFeedback(`Account ${targetUser.email} ${!targetUser.isActive ? 'activated' : 'deactivated'}.`);
+      await loadAllAdminData();
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    }
+  }
+
+  if (!authReady) {
+    return (
+      <main className="max-w-3xl mx-auto px-6 py-16 text-center">
+        <div className="bg-white dark:bg-[#3B3E48] rounded-3xl p-10 shadow-card">
+          <p className="text-sm text-[#5C5162] dark:text-[#D8D6E0]">Loading admin console...</p>
+        </div>
+      </main>
+    );
+  }
+
+  if (!user || user.role !== 'admin') {
+    return (
+      <main className="max-w-3xl mx-auto px-6 py-16 text-center">
+        <div className="bg-white dark:bg-[#3B3E48] rounded-3xl p-10 shadow-card">
+          <h1 className="font-display text-2xl font-bold text-[#1C1520] dark:text-[#F5F2F7]">Administrator Access Required</h1>
+          <p className="mt-2 text-sm text-[#5C5162] dark:text-[#D8D6E0]">
+            Sign in with an Administrator account to manage shipping rates, users, and audited records.
+          </p>
+          <Link
+            to="/auth?redirect=/admin"
+            className="inline-block mt-6 px-6 py-3 rounded-xl bg-[#C02669] hover:bg-[#A61D59] text-white text-sm font-semibold shadow-magenta-btn"
+          >
+            Sign In as Admin
+          </Link>
+        </div>
+      </main>
+    );
+  }
+
+  const staffUsers = users.filter((u) => u.role === 'staff' && u.isActive);
+
+  return (
+    <main className="max-w-7xl mx-auto px-6 py-10">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-7">
+        <div>
+          <p className="text-sm font-medium text-[#C02669] dark:text-[#F472B6]">Operations Oversight</p>
+          <h1 className="font-display text-3xl font-bold text-[#1C1520] dark:text-[#F5F2F7] mt-1 tracking-tight">
+            Administrator Console
+          </h1>
+        </div>
+
+        <div className="inline-flex flex-wrap gap-1 p-1 bg-white dark:bg-[#3B3E48] rounded-2xl shadow-card">
+          {[
+            { id: 'shipments', label: 'Shipments & Reports' },
+            { id: 'rates', label: 'Shipping Rates' },
+            { id: 'users', label: 'Users & Staff' },
+            { id: 'audit', label: 'Audit Trail' },
+          ].map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setTab(item.id)}
+              className={`px-4 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                tab === item.id
+                  ? 'bg-[#C02669] text-white shadow-soft-btn'
+                  : 'text-[#5C5162] dark:text-[#D8D6E0] hover:text-[#1C1520] dark:hover:text-[#F5F2F7]'
+              }`}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {feedback && (
+        <div className="mb-6 bg-[#F0FDF4] dark:bg-[#2B4C3C] text-[#15803D] dark:text-[#4ADE80] rounded-2xl px-5 py-3.5 text-sm font-medium flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+          <span>{feedback}</span>
+        </div>
+      )}
+      {error && (
+        <p role="alert" className="mb-6 bg-[#FEF2F2] dark:bg-[#593036] text-[#B91C1C] dark:text-[#FCA5A5] rounded-2xl px-5 py-3.5 text-sm">
+          {error}
+        </p>
+      )}
+
+      {/* TAB 1: SHIPMENTS & REPORTS */}
+      {tab === 'shipments' && (
+        <div className="space-y-6">
+          <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
+            <div className="bg-white dark:bg-[#3B3E48] rounded-2xl p-5 shadow-card">
+              <p className="text-xs text-[#8C8092] dark:text-[#B8BAC6]">Total Shipments</p>
+              <p className="font-display text-2xl font-bold text-[#1C1520] dark:text-[#F5F2F7] mt-1 tabular-nums">
+                {stats.totalShipments}
+              </p>
+            </div>
+            <div className="bg-white dark:bg-[#3B3E48] rounded-2xl p-5 shadow-card">
+              <p className="text-xs text-[#8C8092] dark:text-[#B8BAC6]">Gross Tariff Value</p>
+              <p className="font-display text-2xl font-bold text-[#C02669] dark:text-[#F472B6] mt-1 tabular-nums">
+                ₹{stats.totalRevenue}
+              </p>
+            </div>
+            <div className="bg-white dark:bg-[#3B3E48] rounded-2xl p-5 shadow-card">
+              <p className="text-xs text-[#8C8092] dark:text-[#B8BAC6]">In Transit</p>
+              <p className="font-display text-2xl font-bold text-[#1C1520] dark:text-[#F5F2F7] mt-1 tabular-nums">
+                {stats.statusCounts['In Transit'] || 0}
+              </p>
+            </div>
+            <div className="bg-white dark:bg-[#3B3E48] rounded-2xl p-5 shadow-card">
+              <p className="text-xs text-[#8C8092] dark:text-[#B8BAC6]">Out for Delivery</p>
+              <p className="font-display text-2xl font-bold text-[#1C1520] dark:text-[#F5F2F7] mt-1 tabular-nums">
+                {stats.statusCounts['Out for Delivery'] || 0}
+              </p>
+            </div>
+            <div className="bg-white dark:bg-[#3B3E48] rounded-2xl p-5 shadow-card">
+              <p className="text-xs text-[#8C8092] dark:text-[#B8BAC6]">Delivered</p>
+              <p className="font-display text-2xl font-bold text-[#15803D] dark:text-[#4ADE80] mt-1 tabular-nums">
+                {stats.statusCounts.Delivered || 0}
+              </p>
+            </div>
+          </div>
+
+          <form
+            onSubmit={handleShipmentSearch}
+            className="bg-white dark:bg-[#3B3E48] rounded-2xl p-4 shadow-card flex flex-wrap items-end gap-3"
+          >
+            <div>
+              <label htmlFor="adm-status" className="block text-xs font-medium text-[#5C5162] dark:text-[#D8D6E0] mb-1">
+                Status
+              </label>
+              <select
+                id="adm-status"
+                value={shipFilter.status}
+                onChange={(e) => setShipFilter({ ...shipFilter, status: e.target.value })}
+                className="bg-[#F7F3F6] dark:bg-[#474B57] rounded-xl px-3 py-2 text-sm text-[#1C1520] dark:text-[#F5F2F7] outline-none"
+              >
+                <option value="All">All Statuses</option>
+                {SHIPMENT_STATUSES.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="adm-from" className="block text-xs font-medium text-[#5C5162] dark:text-[#D8D6E0] mb-1">
+                From Date
+              </label>
+              <input
+                id="adm-from"
+                type="date"
+                value={shipFilter.fromDate}
+                onChange={(e) => setShipFilter({ ...shipFilter, fromDate: e.target.value })}
+                className="bg-[#F7F3F6] dark:bg-[#474B57] rounded-xl px-3 py-2 text-sm text-[#1C1520] dark:text-[#F5F2F7] outline-none"
+              />
+            </div>
+            <div>
+              <label htmlFor="adm-to" className="block text-xs font-medium text-[#5C5162] dark:text-[#D8D6E0] mb-1">
+                To Date
+              </label>
+              <input
+                id="adm-to"
+                type="date"
+                value={shipFilter.toDate}
+                onChange={(e) => setShipFilter({ ...shipFilter, toDate: e.target.value })}
+                className="bg-[#F7F3F6] dark:bg-[#474B57] rounded-xl px-3 py-2 text-sm text-[#1C1520] dark:text-[#F5F2F7] outline-none"
+              />
+            </div>
+            <div className="flex-1 min-w-[180px]">
+              <label htmlFor="adm-search" className="block text-xs font-medium text-[#5C5162] dark:text-[#D8D6E0] mb-1">
+                Search
+              </label>
+              <div className="flex items-center gap-2 bg-[#F7F3F6] dark:bg-[#474B57] rounded-xl px-3 py-2">
+                <Search className="w-4 h-4 text-[#8C8092] dark:text-[#B8BAC6]" aria-hidden="true" />
+                <input
+                  id="adm-search"
+                  type="text"
+                  value={shipFilter.search}
+                  onChange={(e) => setShipFilter({ ...shipFilter, search: e.target.value })}
+                  placeholder="Tracking ID, city, recipient..."
+                  className="bg-transparent text-sm text-[#1C1520] dark:text-[#F5F2F7] placeholder:text-[#8C8092] dark:placeholder:text-[#B8BAC6] outline-none w-full"
+                />
+              </div>
+            </div>
+            <button
+              type="submit"
+              className="px-5 py-2.5 rounded-xl bg-[#C02669] hover:bg-[#A61D59] text-white text-xs font-semibold shadow-magenta-btn cursor-pointer"
+            >
+              Apply Filters
+            </button>
+          </form>
+
+          {editingShipment && (
+            <form onSubmit={handleSaveCorrection} className="bg-white dark:bg-[#3B3E48] rounded-3xl p-7 shadow-card space-y-4">
+              <h2 className="font-display text-lg font-bold text-[#1C1520] dark:text-[#F5F2F7]">
+                Audited Shipment Correction — {editingShipment.trackingId}
+              </h2>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label htmlFor="cor-status" className="block text-xs font-medium text-[#5C5162] dark:text-[#D8D6E0] mb-1">
+                    Override Status
+                  </label>
+                  <select
+                    id="cor-status"
+                    value={editStatus}
+                    onChange={(e) => setEditStatus(e.target.value)}
+                    className="w-full bg-[#F7F3F6] dark:bg-[#474B57] rounded-xl px-3.5 py-2.5 text-sm text-[#1C1520] dark:text-[#F5F2F7] outline-none"
+                  >
+                    {SHIPMENT_STATUSES.map((s) => (
+                      <option key={s} value={s}>
+                        {s}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="cor-staff" className="block text-xs font-medium text-[#5C5162] dark:text-[#D8D6E0] mb-1">
+                    Reassign Staff
+                  </label>
+                  <select
+                    id="cor-staff"
+                    value={editStaffId}
+                    onChange={(e) => setEditStaffId(e.target.value)}
+                    className="w-full bg-[#F7F3F6] dark:bg-[#474B57] rounded-xl px-3.5 py-2.5 text-sm text-[#1C1520] dark:text-[#F5F2F7] outline-none"
+                  >
+                    <option value="">Keep current assignment</option>
+                    {staffUsers.map((st) => (
+                      <option key={st._id} value={st._id}>
+                        {st.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label htmlFor="cor-reason" className="block text-xs font-medium text-[#5C5162] dark:text-[#D8D6E0] mb-1">
+                  Audit Reason *
+                </label>
+                <input
+                  id="cor-reason"
+                  type="text"
+                  required
+                  value={editReason}
+                  onChange={(e) => setEditReason(e.target.value)}
+                  placeholder="Describe why this operational override is being applied"
+                  className="w-full bg-[#F7F3F6] dark:bg-[#474B57] rounded-xl px-3.5 py-2.5 text-sm text-[#1C1520] dark:text-[#F5F2F7] placeholder:text-[#8C8092] dark:placeholder:text-[#B8BAC6] outline-none"
+                />
+              </div>
+              <div className="flex items-center gap-3">
+                <button
+                  type="submit"
+                  className="px-5 py-2.5 rounded-xl bg-[#C02669] hover:bg-[#A61D59] text-white text-sm font-semibold shadow-magenta-btn cursor-pointer"
+                >
+                  Save Audited Change
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditingShipment(null)}
+                  className="px-4 py-2.5 text-sm font-medium text-[#5C5162] dark:text-[#D8D6E0] hover:text-[#1C1520] dark:hover:text-[#F5F2F7] cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          )}
+
+          <div className="bg-white dark:bg-[#3B3E48] rounded-3xl shadow-card overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="bg-[#FAF8FA] dark:bg-[#363943] text-xs font-semibold text-[#5C5162] dark:text-[#D8D6E0]">
+                  <th className="py-4 px-6">Tracking ID</th>
+                  <th className="py-4 px-4">Customer</th>
+                  <th className="py-4 px-4">Route</th>
+                  <th className="py-4 px-4">Status</th>
+                  <th className="py-4 px-4 text-right">Charge</th>
+                  <th className="py-4 px-6 text-right">Manage</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-black/5 dark:divide-white/10 text-sm">
+                {shipments.map((s) => (
+                  <tr key={s._id} className="hover:bg-[#FAF8FA]/70 dark:hover:bg-[#424552]">
+                    <td className="py-4 px-6 font-mono-tabular font-semibold text-[#1C1520] dark:text-[#F5F2F7]">
+                      {s.trackingId}
+                    </td>
+                    <td className="py-4 px-4 text-[#5C5162] dark:text-[#D8D6E0]">
+                      {s.customerId?.name || s.pickupAddress.contactName}
+                    </td>
+                    <td className="py-4 px-4 text-[#1C1520] dark:text-[#F5F2F7]">
+                      {s.pickupAddress.city} &rarr; {s.deliveryAddress.city}
+                    </td>
+                    <td className="py-4 px-4">
+                      <StatusText status={s.currentStatus} />
+                    </td>
+                    <td className="py-4 px-4 text-right font-mono-tabular font-semibold text-[#1C1520] dark:text-[#F5F2F7]">
+                      ₹{s.estimatedCharge}
+                    </td>
+                    <td className="py-4 px-6 text-right">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingShipment(s);
+                          setEditStatus(s.currentStatus);
+                          setEditReason('');
+                        }}
+                        className="text-xs font-semibold text-[#C02669] dark:text-[#F472B6] hover:underline cursor-pointer"
+                      >
+                        Correct / Assign
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 2: SHIPPING RATES */}
+      {tab === 'rates' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 items-start">
+          <div className="lg:col-span-4 bg-white dark:bg-[#3B3E48] rounded-3xl p-7 shadow-card">
+            <h2 className="font-display text-lg font-bold text-[#1C1520] dark:text-[#F5F2F7] mb-4">
+              Publish New Rate Rule
+            </h2>
+            <form onSubmit={handleCreateRate} className="space-y-4">
+              <div>
+                <label htmlFor="rate-zone" className="block text-xs font-medium text-[#5C5162] dark:text-[#D8D6E0] mb-1">
+                  Shipping Zone
+                </label>
+                <select
+                  id="rate-zone"
+                  value={rateForm.zone}
+                  onChange={(e) => setRateForm({ ...rateForm, zone: e.target.value })}
+                  className="w-full bg-[#F7F3F6] dark:bg-[#474B57] rounded-xl px-3.5 py-2.5 text-sm text-[#1C1520] dark:text-[#F5F2F7] outline-none"
+                >
+                  {ZONES.map((z) => (
+                    <option key={z} value={z}>
+                      {z}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="rate-service" className="block text-xs font-medium text-[#5C5162] dark:text-[#D8D6E0] mb-1">
+                  Service Type
+                </label>
+                <select
+                  id="rate-service"
+                  value={rateForm.serviceType}
+                  onChange={(e) => setRateForm({ ...rateForm, serviceType: e.target.value })}
+                  className="w-full bg-[#F7F3F6] dark:bg-[#474B57] rounded-xl px-3.5 py-2.5 text-sm text-[#1C1520] dark:text-[#F5F2F7] outline-none"
+                >
+                  {SERVICE_TYPES.map((s) => (
+                    <option key={s} value={s}>
+                      {s}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label htmlFor="rate-base" className="block text-xs font-medium text-[#5C5162] dark:text-[#D8D6E0] mb-1">
+                    Base (₹)
+                  </label>
+                  <input
+                    id="rate-base"
+                    type="number"
+                    min="0"
+                    required
+                    value={rateForm.baseCharge}
+                    onChange={(e) => setRateForm({ ...rateForm, baseCharge: e.target.value })}
+                    className="w-full bg-[#F7F3F6] dark:bg-[#474B57] rounded-xl px-3 py-2 text-sm font-mono-tabular text-[#1C1520] dark:text-[#F5F2F7] outline-none"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="rate-kg" className="block text-xs font-medium text-[#5C5162] dark:text-[#D8D6E0] mb-1">
+                    Per kg (₹)
+                  </label>
+                  <input
+                    id="rate-kg"
+                    type="number"
+                    min="0"
+                    required
+                    value={rateForm.perKgCharge}
+                    onChange={(e) => setRateForm({ ...rateForm, perKgCharge: e.target.value })}
+                    className="w-full bg-[#F7F3F6] dark:bg-[#474B57] rounded-xl px-3 py-2 text-sm font-mono-tabular text-[#1C1520] dark:text-[#F5F2F7] outline-none"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="rate-min" className="block text-xs font-medium text-[#5C5162] dark:text-[#D8D6E0] mb-1">
+                    Min (₹)
+                  </label>
+                  <input
+                    id="rate-min"
+                    type="number"
+                    min="0"
+                    required
+                    value={rateForm.minCharge}
+                    onChange={(e) => setRateForm({ ...rateForm, minCharge: e.target.value })}
+                    className="w-full bg-[#F7F3F6] dark:bg-[#474B57] rounded-xl px-3 py-2 text-sm font-mono-tabular text-[#1C1520] dark:text-[#F5F2F7] outline-none"
+                  />
+                </div>
+              </div>
+              <button
+                type="submit"
+                className="w-full inline-flex items-center justify-center gap-2 py-3 rounded-xl bg-[#C02669] hover:bg-[#A61D59] text-white text-sm font-semibold shadow-magenta-btn cursor-pointer"
+              >
+                <Plus className="w-4 h-4" aria-hidden="true" />
+                <span>Activate Rate Rule</span>
+              </button>
+            </form>
+          </div>
+
+          <div className="lg:col-span-8 bg-white dark:bg-[#3B3E48] rounded-3xl shadow-card overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="bg-[#FAF8FA] dark:bg-[#363943] text-xs font-semibold text-[#5C5162] dark:text-[#D8D6E0]">
+                  <th className="py-4 px-6">Zone</th>
+                  <th className="py-4 px-4">Service</th>
+                  <th className="py-4 px-4 text-right">Base</th>
+                  <th className="py-4 px-4 text-right">Per kg</th>
+                  <th className="py-4 px-4 text-right">Min</th>
+                  <th className="py-4 px-6 text-right">State</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-black/5 dark:divide-white/10 text-sm">
+                {rates.map((r) => (
+                  <tr key={r._id} className="hover:bg-[#FAF8FA]/70 dark:hover:bg-[#424552]">
+                    <td className="py-3.5 px-6 font-medium text-[#1C1520] dark:text-[#F5F2F7]">{r.zone}</td>
+                    <td className="py-3.5 px-4 text-[#5C5162] dark:text-[#D8D6E0]">{r.serviceType}</td>
+                    <td className="py-3.5 px-4 text-right font-mono-tabular text-[#1C1520] dark:text-[#F5F2F7]">₹{r.baseCharge}</td>
+                    <td className="py-3.5 px-4 text-right font-mono-tabular text-[#1C1520] dark:text-[#F5F2F7]">₹{r.perKgCharge}</td>
+                    <td className="py-3.5 px-4 text-right font-mono-tabular text-[#1C1520] dark:text-[#F5F2F7]">₹{r.minCharge}</td>
+                    <td className="py-3.5 px-6 text-right">
+                      <button
+                        type="button"
+                        onClick={() => handleToggleRate(r)}
+                        className={`px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer ${
+                          r.isActive
+                            ? 'bg-[#F0FDF4] dark:bg-[#2B4C3C] text-[#15803D] dark:text-[#4ADE80]'
+                            : 'bg-[#F3EEF2] dark:bg-[#474B57] text-[#8C8092] dark:text-[#B8BAC6]'
+                        }`}
+                      >
+                        {r.isActive ? 'Active' : 'Inactive'}
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 3: USERS & STAFF */}
+      {tab === 'users' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 items-start">
+          <div className="lg:col-span-4 bg-white dark:bg-[#3B3E48] rounded-3xl p-7 shadow-card">
+            <h2 className="font-display text-lg font-bold text-[#1C1520] dark:text-[#F5F2F7] mb-4">
+              Provision Staff / User Account
+            </h2>
+            <form onSubmit={handleCreateUser} className="space-y-4">
+              <div>
+                <label htmlFor="usr-name" className="block text-xs font-medium text-[#5C5162] dark:text-[#D8D6E0] mb-1">
+                  Full Name
+                </label>
+                <input
+                  id="usr-name"
+                  type="text"
+                  required
+                  value={newUser.name}
+                  onChange={(e) => setNewUser({ ...newUser, name: e.target.value })}
+                  className="w-full bg-[#F7F3F6] dark:bg-[#474B57] rounded-xl px-3.5 py-2.5 text-sm text-[#1C1520] dark:text-[#F5F2F7] outline-none"
+                />
+              </div>
+              <div>
+                <label htmlFor="usr-email" className="block text-xs font-medium text-[#5C5162] dark:text-[#D8D6E0] mb-1">
+                  Email
+                </label>
+                <input
+                  id="usr-email"
+                  type="email"
+                  required
+                  value={newUser.email}
+                  onChange={(e) => setNewUser({ ...newUser, email: e.target.value })}
+                  className="w-full bg-[#F7F3F6] dark:bg-[#474B57] rounded-xl px-3.5 py-2.5 text-sm text-[#1C1520] dark:text-[#F5F2F7] outline-none"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="usr-phone" className="block text-xs font-medium text-[#5C5162] dark:text-[#D8D6E0] mb-1">
+                    Phone
+                  </label>
+                  <input
+                    id="usr-phone"
+                    type="tel"
+                    required
+                    value={newUser.phone}
+                    onChange={(e) => setNewUser({ ...newUser, phone: e.target.value })}
+                    className="w-full bg-[#F7F3F6] dark:bg-[#474B57] rounded-xl px-3.5 py-2.5 text-sm text-[#1C1520] dark:text-[#F5F2F7] outline-none"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="usr-role" className="block text-xs font-medium text-[#5C5162] dark:text-[#D8D6E0] mb-1">
+                    Role
+                  </label>
+                  <select
+                    id="usr-role"
+                    value={newUser.role}
+                    onChange={(e) => setNewUser({ ...newUser, role: e.target.value })}
+                    className="w-full bg-[#F7F3F6] dark:bg-[#474B57] rounded-xl px-3.5 py-2.5 text-sm text-[#1C1520] dark:text-[#F5F2F7] outline-none"
+                  >
+                    <option value="staff">Operations Staff</option>
+                    <option value="admin">Administrator</option>
+                    <option value="customer">Customer</option>
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label htmlFor="usr-pass" className="block text-xs font-medium text-[#5C5162] dark:text-[#D8D6E0] mb-1">
+                  Initial Password
+                </label>
+                <input
+                  id="usr-pass"
+                  type="password"
+                  required
+                  minLength={6}
+                  value={newUser.password}
+                  onChange={(e) => setNewUser({ ...newUser, password: e.target.value })}
+                  className="w-full bg-[#F7F3F6] dark:bg-[#474B57] rounded-xl px-3.5 py-2.5 text-sm text-[#1C1520] dark:text-[#F5F2F7] outline-none"
+                />
+              </div>
+              <button
+                type="submit"
+                className="w-full py-3 rounded-xl bg-[#C02669] hover:bg-[#A61D59] text-white text-sm font-semibold shadow-magenta-btn cursor-pointer"
+              >
+                Create Account
+              </button>
+            </form>
+          </div>
+
+          <div className="lg:col-span-8 bg-white dark:bg-[#3B3E48] rounded-3xl shadow-card overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="bg-[#FAF8FA] dark:bg-[#363943] text-xs font-semibold text-[#5C5162] dark:text-[#D8D6E0]">
+                  <th className="py-4 px-6">Name</th>
+                  <th className="py-4 px-4">Email</th>
+                  <th className="py-4 px-4">Role</th>
+                  <th className="py-4 px-6 text-right">Access</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-black/5 dark:divide-white/10 text-sm">
+                {users.map((u) => (
+                  <tr key={u._id} className="hover:bg-[#FAF8FA]/70 dark:hover:bg-[#424552]">
+                    <td className="py-3.5 px-6 font-medium text-[#1C1520] dark:text-[#F5F2F7]">{u.name}</td>
+                    <td className="py-3.5 px-4 text-[#5C5162] dark:text-[#D8D6E0]">{u.email}</td>
+                    <td className="py-3.5 px-4 capitalize text-[#1C1520] dark:text-[#F5F2F7]">{u.role}</td>
+                    <td className="py-3.5 px-6 text-right">
+                      <button
+                        type="button"
+                        disabled={String(u._id) === String(user.id)}
+                        onClick={() => handleToggleUserStatus(u)}
+                        className={`px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-50 ${
+                          u.isActive
+                            ? 'bg-[#F0FDF4] dark:bg-[#2B4C3C] text-[#15803D] dark:text-[#4ADE80]'
+                            : 'bg-[#FEF2F2] dark:bg-[#593036] text-[#B91C1C] dark:text-[#FCA5A5]'
+                        }`}
+                      >
+                        {u.isActive ? 'Active' : 'Deactivated'}
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 4: AUDIT TRAIL */}
+      {tab === 'audit' && (
+        <div className="bg-white dark:bg-[#3B3E48] rounded-3xl shadow-card overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="bg-[#FAF8FA] dark:bg-[#363943] text-xs font-semibold text-[#5C5162] dark:text-[#D8D6E0]">
+                <th className="py-4 px-6">Timestamp</th>
+                <th className="py-4 px-4">Administrator</th>
+                <th className="py-4 px-4">Entity</th>
+                <th className="py-4 px-4">Action</th>
+                <th className="py-4 px-6">Reason</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-black/5 dark:divide-white/10 text-sm">
+              {logs.map((log) => (
+                <tr key={log._id} className="hover:bg-[#FAF8FA]/70 dark:hover:bg-[#424552]">
+                  <td className="py-3.5 px-6 font-mono-tabular text-xs text-[#8C8092] dark:text-[#B8BAC6] whitespace-nowrap">
+                    {new Date(log.createdAt).toLocaleString()}
+                  </td>
+                  <td className="py-3.5 px-4 text-[#1C1520] dark:text-[#F5F2F7] font-medium">
+                    {log.adminId?.name || 'Admin'}
+                  </td>
+                  <td className="py-3.5 px-4 text-[#5C5162] dark:text-[#D8D6E0]">{log.entityType}</td>
+                  <td className="py-3.5 px-4 text-[#1C1520] dark:text-[#F5F2F7]">{log.action}</td>
+                  <td className="py-3.5 px-6 text-[#5C5162] dark:text-[#D8D6E0]">{log.reason}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </main>
+  );
+}
