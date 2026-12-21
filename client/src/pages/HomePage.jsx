@@ -10,7 +10,7 @@ import {
   isInternationalCountry,
   PARCEL_TYPES,
   SUPPORTED_COUNTRIES,
-} from '../shared/shippingRules.js';
+} from '@shared/shippingRules.js';
 
 const HERO_IMG = '/src/assets/images/hero_courier_dispatch_1796816970070.jpg';
 const PARCEL_IMG = '/src/assets/images/service_express_parcel_1796816969062.jpg';

@@ -1,21 +1,21 @@
-import 'dotenv/config';
+import './config/env.js';
 import path from 'node:path';
 import express from 'express';
 import cors from 'cors';
 import rateLimit from 'express-rate-limit';
 import { createServer as createViteServer } from 'vite';
 
-import { closeDatabase, connectDatabase } from './server/config/db.js';
-import { seedInitialData } from './server/seed/seedData.js';
-import authRoutes from './server/routes/authRoutes.js';
-import addressRoutes from './server/routes/addressRoutes.js';
-import shipmentRoutes from './server/routes/shipmentRoutes.js';
-import trackingRoutes from './server/routes/trackingRoutes.js';
-import staffRoutes from './server/routes/staffRoutes.js';
-import adminRoutes from './server/routes/adminRoutes.js';
-import notificationRoutes from './server/routes/notificationRoutes.js';
-
-const PORT = Number(process.env.PORT) || 3000;
+import { CLIENT_DIR, DIST_DIR, env } from './config/env.js';
+import { closeDatabase, connectDatabase } from './config/db.js';
+import { seedInitialData } from './seed/seedData.js';
+import authRoutes from './routes/authRoutes.js';
+import addressRoutes from './routes/addressRoutes.js';
+import shipmentRoutes from './routes/shipmentRoutes.js';
+import trackingRoutes from './routes/trackingRoutes.js';
+import staffRoutes from './routes/staffRoutes.js';
+import adminRoutes from './routes/adminRoutes.js';
+import notificationRoutes from './routes/notificationRoutes.js';
+import mcpRoutes from './routes/mcpRoutes.js';
 
 async function startServer() {
   await connectDatabase();
@@ -25,11 +25,11 @@ async function startServer() {
   app.set('trust proxy', 1);
 
   const allowedOrigins = new Set([
-    'http://localhost:3000',
-    'http://127.0.0.1:3000',
+    `http://localhost:${env.PORT}`,
+    `http://127.0.0.1:${env.PORT}`,
   ]);
-  if (process.env.APP_URL) {
-    allowedOrigins.add(process.env.APP_URL.replace(/\/$/, ''));
+  if (env.APP_URL) {
+    allowedOrigins.add(env.APP_URL);
   }
 
   app.use(
@@ -64,7 +64,7 @@ async function startServer() {
   });
 
   app.get('/api/health', (_req, res) => {
-    res.json({ status: 'ok', service: 'dtdc-courier-api' });
+    res.json({ status: 'ok', service: 'dtdc-courier-api', architecture: 'client-server-mcp' });
   });
 
   app.use('/api/auth', authLimiter, authRoutes);
@@ -74,6 +74,7 @@ async function startServer() {
   app.use('/api/staff', staffRoutes);
   app.use('/api/admin', adminRoutes);
   app.use('/api/notifications', notificationRoutes);
+  app.use('/api/mcp', trackingLimiter, mcpRoutes);
 
   app.use('/api/*', (_req, res) => {
     res.status(404).json({ error: 'API endpoint not found.' });
@@ -92,22 +93,22 @@ async function startServer() {
     });
   });
 
-  if (process.env.NODE_ENV === 'production') {
-    const distDir = path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distDir));
+  if (env.IS_PROD) {
+    app.use(express.static(DIST_DIR));
     app.get('*', (_req, res) => {
-      res.sendFile(path.join(distDir, 'index.html'));
+      res.sendFile(path.join(DIST_DIR, 'index.html'));
     });
   } else {
     const vite = await createViteServer({
+      configFile: path.resolve(CLIENT_DIR, 'vite.config.js'),
       server: { middlewareMode: true },
       appType: 'spa',
     });
     app.use(vite.middlewares);
   }
 
-  const server = app.listen(PORT, '0.0.0.0', () => {
-    console.log(`DTDC Express server running on http://localhost:${PORT}`);
+  const server = app.listen(env.PORT, '0.0.0.0', () => {
+    console.log(`DTDC Express server running on http://localhost:${env.PORT}`);
   });
 
   const shutdown = async () => {

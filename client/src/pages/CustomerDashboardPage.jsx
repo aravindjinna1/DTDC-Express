@@ -17,7 +17,7 @@ import { api, extractErrorMessage } from '../api/client.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import StatusText from '../components/StatusText.jsx';
 import PrintableWaybillModal from '../components/PrintableWaybillModal.jsx';
-import { canCustomerModifyShipment, PICKUP_SLOTS } from '../shared/shippingRules.js';
+import { canCustomerModifyShipment, PICKUP_SLOTS } from '@shared/shippingRules.js';
 
 export function CustomerDashboardPage() {
   const { user, authReady } = useAuth();

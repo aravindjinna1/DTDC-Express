@@ -26,7 +26,7 @@ import {
   parseBulkShipmentCsv,
   PICKUP_SLOTS,
   SUPPORTED_COUNTRIES,
-} from '../shared/shippingRules.js';
+} from '@shared/shippingRules.js';
 
 const EMPTY_ADDR = {
   contactName: '',

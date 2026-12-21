@@ -4,7 +4,7 @@ import { CheckCircle2, Plus, Search } from 'lucide-react';
 import { api, extractErrorMessage } from '../api/client.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import StatusText from '../components/StatusText.jsx';
-import { SERVICE_TYPES, SHIPMENT_STATUSES, ZONES } from '../shared/shippingRules.js';
+import { SERVICE_TYPES, SHIPMENT_STATUSES, ZONES } from '@shared/shippingRules.js';
 
 export default function AdminConsolePage() {
   const { user, authReady } = useAuth();

@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import mongoose from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
+import { env } from './env.js';
 
 let memoryServer = null;
 
@@ -10,7 +11,7 @@ export async function connectDatabase() {
     return mongoose.connection;
   }
 
-  const configuredUri = process.env.MONGODB_URI && process.env.MONGODB_URI.trim();
+  const configuredUri = env.MONGODB_URI;
   if (configuredUri) {
     try {
       await mongoose.connect(configuredUri, {
@@ -33,7 +34,7 @@ export async function connectDatabase() {
     }
   }
 
-  const dataDir = path.resolve(process.cwd(), '.mongodb-data');
+  const dataDir = env.DATA_DIR;
   try {
     fs.mkdirSync(dataDir, { recursive: true });
     const lockFile = path.join(dataDir, 'mongod.lock');

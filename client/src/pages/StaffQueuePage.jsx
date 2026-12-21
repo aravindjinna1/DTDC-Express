@@ -4,7 +4,7 @@ import { Camera, CheckCircle2, MapPin, Search, ShieldCheck, Truck } from 'lucide
 import { api, extractErrorMessage } from '../api/client.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import StatusText from '../components/StatusText.jsx';
-import { ALLOWED_STATUS_TRANSITIONS, SHIPMENT_STATUSES } from '../shared/shippingRules.js';
+import { ALLOWED_STATUS_TRANSITIONS, SHIPMENT_STATUSES } from '@shared/shippingRules.js';
 
 export default function StaffQueuePage() {
   const { user, authReady } = useAuth();

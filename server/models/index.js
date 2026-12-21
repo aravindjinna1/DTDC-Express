@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { PARCEL_TYPES, SERVICE_TYPES, SHIPMENT_STATUSES, ZONES } from '../../src/shared/shippingRules.js';
+import { PARCEL_TYPES, SERVICE_TYPES, SHIPMENT_STATUSES, ZONES } from '../shared/shippingRules.js';
 
 const userSchema = new mongoose.Schema(
   {

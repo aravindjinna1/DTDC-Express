@@ -14,7 +14,7 @@ import {
   DEFAULT_RATE_RULES,
   determineShippingZone,
   PICKUP_SLOTS,
-} from '../../src/shared/shippingRules.js';
+} from '../shared/shippingRules.js';
 
 async function ensureInternationalRatesAndSamples(aravindUser, priyaUser) {
   for (const rule of DEFAULT_RATE_RULES) {

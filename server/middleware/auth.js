@@ -1,12 +1,12 @@
 import crypto from 'node:crypto';
 import jwt from 'jsonwebtoken';
+import { env } from '../config/env.js';
 import { User } from '../models/index.js';
 
 const runtimeJwtFallback = crypto.randomBytes(32).toString('hex');
 
 function getJwtSecret() {
-  const secret = process.env.JWT_SECRET && process.env.JWT_SECRET.trim();
-  return secret || runtimeJwtFallback;
+  return env.JWT_SECRET || runtimeJwtFallback;
 }
 
 export function signAuthToken(user) {

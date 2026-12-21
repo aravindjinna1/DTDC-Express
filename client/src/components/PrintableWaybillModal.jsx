@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Printer, X } from 'lucide-react';
-import { checkPostalServiceability } from '../shared/shippingRules.js';
+import { checkPostalServiceability } from '@shared/shippingRules.js';
 
 function buildBarcodeBars(code = '') {
   const clean = String(code || 'DTDC00000000X');
