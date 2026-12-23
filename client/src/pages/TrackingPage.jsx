@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Check, MapPin, Package, Search, ShieldCheck } from 'lucide-react';
+import { Check, MapPin, Package, QrCode, Search, ShieldCheck } from 'lucide-react';
 import { motion } from 'motion/react';
 import { api, extractErrorMessage } from '../api/client.js';
 import StatusText from '../components/StatusText.jsx';
+import LiveRouteMap from '../components/LiveRouteMap.jsx';
+import DeliveryPassModal from '../components/DeliveryPassModal.jsx';
+import { useRealtimeStream } from '../hooks/useRealtimeStream.js';
 
 const MILESTONE_STEPS = ['Booked', 'Picked Up', 'In Transit', 'Out for Delivery', 'Delivered'];
 
@@ -32,6 +35,7 @@ export default function TrackingPage() {
   const [tracking, setTracking] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [passOpen, setPassOpen] = useState(false);
 
   async function fetchTracking(idToFetch) {
     const cleaned = (idToFetch || '').trim().toUpperCase();
@@ -62,6 +66,16 @@ export default function TrackingPage() {
       setError('');
     }
   }, [routeTrackingId]);
+
+  useRealtimeStream({
+    trackingId: routeTrackingId || '',
+    enabled: Boolean(routeTrackingId),
+    onEvent: (eventName) => {
+      if (eventName === 'shipment_updated' && routeTrackingId) {
+        fetchTracking(routeTrackingId);
+      }
+    },
+  });
 
   function handleSubmit(e) {
     e.preventDefault();
@@ -175,7 +189,17 @@ export default function TrackingPage() {
                   {tracking.trackingId}
                 </h2>
               </div>
-              <StatusText status={tracking.currentStatus} size="lg" />
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setPassOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#FDF2F7] dark:bg-[#543247] hover:bg-[#FCE7F3] dark:hover:bg-[#5F3A51] text-[#C02669] dark:text-[#F472B6] text-xs font-semibold cursor-pointer"
+                >
+                  <QrCode className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Delivery Pass &amp; QR</span>
+                </button>
+                <StatusText status={tracking.currentStatus} size="lg" />
+              </div>
             </div>
 
             {/* Route & Metadata */}
@@ -289,6 +313,16 @@ export default function TrackingPage() {
             </p>
           </section>
 
+          {/* Animated Live Route Map */}
+          <LiveRouteMap
+            origin={tracking.origin}
+            destination={tracking.destination}
+            serviceType={tracking.serviceType}
+            currentStatus={tracking.currentStatus}
+            carbonKg={tracking.carbonKg || 0}
+            routeData={tracking.route || null}
+          />
+
           {/* Chronological Timeline */}
           <section className="bg-white dark:bg-[#3B3E48] rounded-3xl p-7 lg:p-9 shadow-card transition-colors duration-200">
             <h3 className="font-display text-lg font-bold text-[#1C1520] dark:text-[#F5F2F7]">
@@ -375,6 +409,12 @@ export default function TrackingPage() {
             shipment journey.
           </p>
         </motion.div>
+      )}
+      {passOpen && tracking && (
+        <DeliveryPassModal
+          trackingId={tracking.trackingId}
+          onClose={() => setPassOpen(false)}
+        />
       )}
     </main>
   );

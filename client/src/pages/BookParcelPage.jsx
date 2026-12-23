@@ -12,11 +12,16 @@ import {
   Package,
   Printer,
   ShieldAlert,
+  ShieldCheck,
   Upload,
+  Wallet,
 } from 'lucide-react';
 import { api, extractErrorMessage } from '../api/client.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import PrintableWaybillModal from '../components/PrintableWaybillModal.jsx';
+import BoxOptimizerPanel from '../components/BoxOptimizerPanel.jsx';
+import CustomsAssistantPanel from '../components/CustomsAssistantPanel.jsx';
+import { calculateInsurancePremium } from '@shared/logisticsIntelligence.js';
 import {
   BULK_CSV_SAMPLE,
   DOMESTIC_SERVICE_TYPES,
@@ -95,6 +100,17 @@ export default function BookParcelPage() {
   const [error, setError] = useState('');
   const [confirmedShipment, setConfirmedShipment] = useState(null);
   const [printShipment, setPrintShipment] = useState(null);
+  const [boxPreset, setBoxPreset] = useState('');
+  const [customsData, setCustomsData] = useState({
+    hsCode: '8471.30',
+    exportReason: 'Commercial Sample',
+    contentsDescription: '',
+    checklistConfirmed: false,
+  });
+  const [includeInsurance, setIncludeInsurance] = useState(false);
+  const [declaredValue, setDeclaredValue] = useState('5000');
+  const [payWithWallet, setPayWithWallet] = useState(false);
+  const [walletBalance, setWalletBalance] = useState(0);
 
   // Bulk CSV state
   const [csvText, setCsvText] = useState('');
@@ -122,6 +138,10 @@ export default function BookParcelPage() {
       api
         .get('/addresses')
         .then(({ data }) => setSavedAddresses(data.addresses || []))
+        .catch(() => {});
+      api
+        .get('/features/wallet')
+        .then(({ data }) => setWalletBalance(Number(data.balance || 0)))
         .catch(() => {});
     }
   }, [user]);
@@ -276,6 +296,11 @@ export default function BookParcelPage() {
         },
         pickupSchedule,
         handlingInstructions,
+        boxPreset,
+        includeInsurance,
+        declaredValue: includeInsurance || isInternationalRoute ? Number(declaredValue || 0) : 0,
+        payWithWallet,
+        customsData: isInternationalRoute ? customsData : undefined,
       });
       setConfirmedShipment(data.shipment);
     } catch (err) {
@@ -1242,6 +1267,32 @@ export default function BookParcelPage() {
                 />
               </div>
             </section>
+
+            {/* Smart Packing Box Optimizer + Carbon Eco-Route Comparison */}
+            <BoxOptimizerPanel
+              origin={pickupAddress}
+              destination={deliveryAddress}
+              weightKg={Number(weightKg) || 1}
+              serviceType={serviceType}
+              isInternational={isInternationalRoute}
+              onApplyBox={(rec) => {
+                setDimensions({
+                  lengthCm: String(rec.recommendedBox.lengthCm),
+                  widthCm: String(rec.recommendedBox.widthCm),
+                  heightCm: String(rec.recommendedBox.heightCm),
+                });
+                setWeightKg(String(rec.actualWeightKg));
+                setBoxPreset(rec.recommendedBox.name);
+              }}
+              onSelectService={(svc) => {
+                if (!isServiceTierBlocked(svc)) setServiceType(svc);
+              }}
+            />
+
+            {/* Customs & Commercial Invoice Assistant for International routes */}
+            {isInternationalRoute && (
+              <CustomsAssistantPanel customsData={customsData} onChange={setCustomsData} />
+            )}
           </div>
 
           {/* Sticky Charge Summary & Confirm Panel */}
@@ -1257,6 +1308,62 @@ export default function BookParcelPage() {
                 {pickupSchedule.date} · {pickupSchedule.slot}
               </p>
             </div>
+
+            {/* Transit Insurance Toggle */}
+            <div className="bg-[#FAF8FA] dark:bg-[#363943] rounded-2xl p-4 space-y-2.5 text-xs">
+              <label className="flex items-start gap-2.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={includeInsurance}
+                  onChange={(e) => setIncludeInsurance(e.target.checked)}
+                  className="mt-0.5 accent-[#C02669]"
+                />
+                <span>
+                  <span className="font-semibold text-[#1C1520] dark:text-[#F5F2F7] inline-flex items-center gap-1">
+                    <ShieldCheck className="w-3.5 h-3.5 text-[#C02669] dark:text-[#F472B6]" aria-hidden="true" />
+                    Transit Insurance Cover
+                  </span>
+                  <span className="block text-[#5C5162] dark:text-[#D8D6E0] mt-0.5">
+                    Protect against loss or transit damage (₹
+                    {calculateInsurancePremium(Number(declaredValue) || 0)} premium).
+                  </span>
+                </span>
+              </label>
+              {(includeInsurance || isInternationalRoute) && (
+                <div>
+                  <label htmlFor="bk-declared-val" className="block text-[#5C5162] dark:text-[#D8D6E0] mb-1">
+                    Declared Value (INR)
+                  </label>
+                  <input
+                    id="bk-declared-val"
+                    type="number"
+                    min="0"
+                    value={declaredValue}
+                    onChange={(e) => setDeclaredValue(e.target.value)}
+                    className="w-full bg-white dark:bg-[#474B57] rounded-xl px-3 py-2 text-xs font-mono-tabular text-[#1C1520] dark:text-[#F5F2F7] outline-none"
+                  />
+                </div>
+              )}
+            </div>
+
+            {/* Pay with Shipping Wallet Toggle */}
+            <label className="bg-[#FDF2F7]/75 dark:bg-[#543247] rounded-2xl px-4 py-3 flex items-start gap-2.5 text-xs cursor-pointer">
+              <input
+                type="checkbox"
+                checked={payWithWallet}
+                onChange={(e) => setPayWithWallet(e.target.checked)}
+                className="mt-0.5 accent-[#C02669]"
+              />
+              <span>
+                <span className="font-semibold text-[#831843] dark:text-[#F9A8D4] inline-flex items-center gap-1">
+                  <Wallet className="w-3.5 h-3.5" aria-hidden="true" />
+                  Pay with Shipping Wallet
+                </span>
+                <span className="block font-mono-tabular text-[#5C5162] dark:text-[#D8D6E0] mt-0.5">
+                  Available balance: ₹{walletBalance.toLocaleString()}
+                </span>
+              </span>
+            </label>
 
             <button
               type="button"

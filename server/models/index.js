@@ -8,6 +8,7 @@ const userSchema = new mongoose.Schema(
     passwordHash: { type: String, required: true },
     phone: { type: String, required: true, trim: true, maxlength: 24 },
     role: { type: String, enum: ['customer', 'staff', 'admin'], default: 'customer', required: true },
+    walletBalance: { type: Number, default: 0, min: 0 },
     isActive: { type: Boolean, default: true },
   },
   { timestamps: { createdAt: true, updatedAt: false } }
@@ -88,6 +89,26 @@ const shipmentSchema = new mongoose.Schema(
       capturedAt: { type: Date },
       capturedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     },
+    handoverOtp: { type: String, default: '', trim: true, maxlength: 8 },
+    declaredValue: { type: Number, default: 0, min: 0 },
+    insurancePremium: { type: Number, default: 0, min: 0 },
+    carbonKg: { type: Number, default: 0, min: 0 },
+    boxPreset: { type: String, default: '', trim: true, maxlength: 80 },
+    customsData: {
+      hsCode: { type: String, default: '', trim: true, maxlength: 24 },
+      invoiceNumber: { type: String, default: '', trim: true, maxlength: 40 },
+      contentsDescription: { type: String, default: '', trim: true, maxlength: 240 },
+      countryOfOrigin: { type: String, default: 'India', trim: true, maxlength: 60 },
+      exportReason: { type: String, default: 'Commercial Sample', trim: true, maxlength: 60 },
+      checklistConfirmed: { type: Boolean, default: false },
+    },
+    inTransitPreference: {
+      deliveryMode: { type: String, enum: ['doorstep', 'hub_pickup'], default: 'doorstep' },
+      pickupHubName: { type: String, default: '', trim: true, maxlength: 120 },
+      gateInstructions: { type: String, default: '', trim: true, maxlength: 240 },
+      preferredDate: { type: String, default: '', trim: true, maxlength: 24 },
+    },
+    slaDueAt: { type: Date },
   },
   { timestamps: { createdAt: true, updatedAt: true } }
 );
@@ -157,6 +178,91 @@ const notificationSchema = new mongoose.Schema(
 );
 notificationSchema.index({ userId: 1, createdAt: -1 });
 
+const walletTransactionSchema = new mongoose.Schema(
+  {
+    userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+    type: { type: String, enum: ['credit', 'debit', 'refund'], required: true },
+    amount: { type: Number, required: true, min: 0 },
+    balanceAfter: { type: Number, required: true, min: 0 },
+    description: { type: String, required: true, trim: true, maxlength: 200 },
+    referenceId: { type: String, default: '', trim: true, maxlength: 64 },
+  },
+  { timestamps: { createdAt: true, updatedAt: false } }
+);
+walletTransactionSchema.index({ userId: 1, createdAt: -1 });
+
+const claimSchema = new mongoose.Schema(
+  {
+    shipmentId: { type: mongoose.Schema.Types.ObjectId, ref: 'Shipment', required: true, index: true },
+    trackingId: { type: String, required: true, uppercase: true, trim: true },
+    userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+    type: { type: String, enum: ['damage', 'missing', 'delay', 'customs_hold'], required: true },
+    description: { type: String, required: true, trim: true, maxlength: 600 },
+    claimAmount: { type: Number, default: 0, min: 0 },
+    photoDataUrl: { type: String, default: '', maxlength: 750000 },
+    status: {
+      type: String,
+      enum: ['Open', 'Under Review', 'Resolved', 'Rejected'],
+      default: 'Open',
+      index: true,
+    },
+    resolutionNote: { type: String, default: '', trim: true, maxlength: 400 },
+    resolvedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+  },
+  { timestamps: true }
+);
+
+const recurringPickupSchema = new mongoose.Schema(
+  {
+    userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+    label: { type: String, required: true, trim: true, maxlength: 80 },
+    pickupAddress: { type: embeddedAddressSchema, required: true },
+    deliveryAddress: { type: embeddedAddressSchema, required: true },
+    parcelType: { type: String, enum: PARCEL_TYPES, default: 'General Merchandise' },
+    serviceType: { type: String, enum: SERVICE_TYPES, default: 'Express' },
+    weightKg: { type: Number, default: 1.5, min: 0.1, max: 500 },
+    dimensions: {
+      lengthCm: { type: Number, default: 28 },
+      widthCm: { type: Number, default: 20 },
+      heightCm: { type: Number, default: 12 },
+    },
+    frequency: { type: String, enum: ['daily', 'weekly', 'biweekly', 'monthly'], default: 'weekly' },
+    pickupSlot: { type: String, default: 'Morning (09:00 - 12:00)', trim: true },
+    nextRunDate: { type: String, required: true, trim: true },
+    lastRunAt: { type: Date },
+    runCount: { type: Number, default: 0 },
+    isActive: { type: Boolean, default: true },
+  },
+  { timestamps: true }
+);
+
+const webhookSubscriptionSchema = new mongoose.Schema(
+  {
+    userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+    name: { type: String, required: true, trim: true, maxlength: 80 },
+    url: { type: String, required: true, trim: true, maxlength: 300 },
+    events: [{ type: String, trim: true }],
+    secret: { type: String, required: true, trim: true },
+    isActive: { type: Boolean, default: true },
+    lastTriggeredAt: { type: Date },
+    lastStatusCode: { type: Number },
+  },
+  { timestamps: true }
+);
+
+const apiKeySchema = new mongoose.Schema(
+  {
+    userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+    name: { type: String, required: true, trim: true, maxlength: 80 },
+    keyPrefix: { type: String, required: true, trim: true, maxlength: 24 },
+    keyHash: { type: String, required: true, unique: true },
+    scopes: [{ type: String, trim: true }],
+    isActive: { type: Boolean, default: true },
+    lastUsedAt: { type: Date },
+  },
+  { timestamps: { createdAt: true, updatedAt: false } }
+);
+
 export const User = mongoose.models.User || mongoose.model('User', userSchema);
 export const Address = mongoose.models.Address || mongoose.model('Address', addressSchema);
 export const Shipment = mongoose.models.Shipment || mongoose.model('Shipment', shipmentSchema);
@@ -170,3 +276,12 @@ export const AdminAuditLog =
   mongoose.models.AdminAuditLog || mongoose.model('AdminAuditLog', adminAuditLogSchema);
 export const Notification =
   mongoose.models.Notification || mongoose.model('Notification', notificationSchema);
+export const WalletTransaction =
+  mongoose.models.WalletTransaction || mongoose.model('WalletTransaction', walletTransactionSchema);
+export const Claim = mongoose.models.Claim || mongoose.model('Claim', claimSchema);
+export const RecurringPickup =
+  mongoose.models.RecurringPickup || mongoose.model('RecurringPickup', recurringPickupSchema);
+export const WebhookSubscription =
+  mongoose.models.WebhookSubscription ||
+  mongoose.model('WebhookSubscription', webhookSubscriptionSchema);
+export const ApiKey = mongoose.models.ApiKey || mongoose.model('ApiKey', apiKeySchema);

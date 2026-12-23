@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Printer, X } from 'lucide-react';
-import { checkPostalServiceability } from '@shared/shippingRules.js';
+import { checkPostalServiceability, isInternationalCountry } from '@shared/shippingRules.js';
 
 function buildBarcodeBars(code = '') {
   const clean = String(code || 'DTDC00000000X');
@@ -33,6 +33,13 @@ export default function PrintableWaybillModal({ shipment, onClose }) {
   );
 
   if (!shipment) return null;
+
+  const isInternational =
+    isInternationalCountry(shipment.pickupAddress?.country) ||
+    isInternationalCountry(shipment.deliveryAddress?.country) ||
+    Boolean(shipment.customsData?.hsCode);
+  const customs = shipment.customsData || {};
+  const insurancePremium = Number(shipment.insurancePremium || 0);
 
   const breakdown = shipment.chargeBreakdown || {
     actualWeightKg: shipment.weightKg,
@@ -95,6 +102,19 @@ export default function PrintableWaybillModal({ shipment, onClose }) {
             >
               GST Tax Invoice
             </button>
+            {isInternational && (
+              <button
+                type="button"
+                onClick={() => setTab('customs')}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                  tab === 'customs'
+                    ? 'bg-[#C02669] text-white'
+                    : 'text-[#5C5162] dark:text-[#D8D6E0] hover:text-[#1C1520] dark:hover:text-[#F5F2F7]'
+                }`}
+              >
+                Commercial Invoice
+              </button>
+            )}
           </div>
 
           <div className="flex items-center gap-2">
@@ -104,7 +124,9 @@ export default function PrintableWaybillModal({ shipment, onClose }) {
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#C02669] hover:bg-[#A61D59] text-white text-xs font-semibold shadow-magenta-btn cursor-pointer"
             >
               <Printer className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Print {tab === 'waybill' ? 'Label' : 'Invoice'}</span>
+              <span>
+                Print {tab === 'waybill' ? 'Label' : tab === 'customs' ? 'Commercial Invoice' : 'Invoice'}
+              </span>
             </button>
             <button
               type="button"
@@ -232,6 +254,91 @@ export default function PrintableWaybillModal({ shipment, onClose }) {
                 </p>
               )}
             </div>
+          ) : tab === 'customs' ? (
+            <div className="space-y-6">
+              <div className="flex flex-wrap items-start justify-between gap-4 pb-5 border-b border-black/10">
+                <div>
+                  <p className="text-xs font-semibold text-[#1D4ED8]">COMMERCIAL / CUSTOMS INVOICE</p>
+                  <h3 className="font-display text-xl font-bold text-[#1C1520] mt-0.5">
+                    DTDC Express Global Export
+                  </h3>
+                  <p className="text-xs text-[#5C5162] mt-0.5">
+                    Country of Origin: {customs.countryOfOrigin || shipment.pickupAddress?.country || 'India'}
+                  </p>
+                </div>
+                <div className="text-right text-xs">
+                  <p className="text-[#8C8092]">Invoice Number</p>
+                  <p className="font-mono-tabular font-bold text-sm text-[#1C1520]">
+                    {customs.invoiceNumber || `CI-${shipment.trackingId}`}
+                  </p>
+                  <p className="font-mono-tabular text-[#5C5162] mt-0.5">Date: {bookedDate}</p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs bg-[#FAF8FA] rounded-2xl p-4">
+                <div>
+                  <p className="text-[#8C8092] font-semibold">Exporter (Shipper)</p>
+                  <p className="font-semibold text-sm text-[#1C1520] mt-1">
+                    {shipment.pickupAddress?.contactName}
+                  </p>
+                  <p className="text-[#5C5162]">
+                    {shipment.pickupAddress?.line1}, {shipment.pickupAddress?.city},{' '}
+                    {shipment.pickupAddress?.state} {shipment.pickupAddress?.postalCode}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[#8C8092] font-semibold">Consignee (Importer)</p>
+                  <p className="font-semibold text-sm text-[#1C1520] mt-1">
+                    {shipment.deliveryAddress?.contactName}
+                  </p>
+                  <p className="text-[#5C5162]">
+                    {shipment.deliveryAddress?.line1}, {shipment.deliveryAddress?.city},{' '}
+                    {shipment.deliveryAddress?.country} {shipment.deliveryAddress?.postalCode}
+                  </p>
+                </div>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm border-collapse">
+                  <thead>
+                    <tr className="text-xs text-[#8C8092] border-b border-black/10">
+                      <th className="py-2.5 font-medium">Contents Description</th>
+                      <th className="py-2.5 font-medium">HS Code</th>
+                      <th className="py-2.5 font-medium">Reason</th>
+                      <th className="py-2.5 font-medium text-right">Weight</th>
+                      <th className="py-2.5 font-medium text-right">Declared Value</th>
+                    </tr>
+                  </thead>
+                  <tbody className="text-sm">
+                    <tr className="border-b border-black/5">
+                      <td className="py-3 text-[#1C1520]">
+                        {customs.contentsDescription || `${shipment.parcelType} consignment`}
+                      </td>
+                      <td className="py-3 font-mono-tabular font-semibold text-[#C02669]">
+                        {customs.hsCode || '9999.00'}
+                      </td>
+                      <td className="py-3 text-xs text-[#5C5162]">
+                        {customs.exportReason || 'Commercial Sample'}
+                      </td>
+                      <td className="py-3 text-right font-mono-tabular text-[#1C1520]">
+                        {shipment.weightKg} kg
+                      </td>
+                      <td className="py-3 text-right font-mono-tabular font-bold text-[#1C1520]">
+                        ₹{shipment.declaredValue || shipment.estimatedCharge}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="bg-[#EFF6FF] rounded-xl px-4 py-3 text-xs text-[#1E3A8A]">
+                <p className="font-semibold">Exporter Declaration</p>
+                <p className="mt-1">
+                  I hereby certify that the information on this commercial invoice is true and correct,
+                  and that the contents contain no prohibited or undeclared hazardous goods.
+                </p>
+              </div>
+            </div>
           ) : (
             <div className="space-y-6">
               <div className="flex flex-wrap items-start justify-between gap-4 pb-5 border-b border-black/10">
@@ -311,6 +418,17 @@ export default function PrintableWaybillModal({ shipment, onClose }) {
                         </td>
                         <td className="py-3 text-right font-mono-tabular text-[#1C1520]">
                           ₹{breakdown.handlingCharge}
+                        </td>
+                      </tr>
+                    )}
+                    {insurancePremium > 0 && (
+                      <tr>
+                        <td className="py-3 text-[#1C1520]">Declared-Value Transit Insurance</td>
+                        <td className="py-3 text-right font-mono-tabular text-xs text-[#5C5162]">
+                          Cover ₹{shipment.declaredValue || 0}
+                        </td>
+                        <td className="py-3 text-right font-mono-tabular text-[#1C1520]">
+                          ₹{insurancePremium}
                         </td>
                       </tr>
                     )}

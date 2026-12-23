@@ -4,7 +4,6 @@
     "experimentalDecorators": true,
     "useDefineForClassFields": false,
     "module": "ESNext",
-    "types": ["vite/client"],
     "lib": [
       "ES2022",
       "DOM",
@@ -28,6 +27,7 @@
     "allowImportingTsExtensions": true,
     "noEmit": true
   },
+  "files": ["client/node_modules/vite/client.d.ts"],
   "include": ["client/src/**/*", "server/**/*"],
-  "exclude": ["dist", "node_modules"]
+  "exclude": ["dist", "node_modules", "client/node_modules", "server/node_modules"]
 }

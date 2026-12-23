@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Camera, CheckCircle2, MapPin, Search, ShieldCheck, Truck } from 'lucide-react';
+import { Camera, CheckCircle2, KeyRound, MapPin, QrCode, Search, ShieldCheck, Truck } from 'lucide-react';
 import { api, extractErrorMessage } from '../api/client.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import StatusText from '../components/StatusText.jsx';
+import QrScannerModal from '../components/QrScannerModal.jsx';
+import { useRealtimeStream } from '../hooks/useRealtimeStream.js';
 import { ALLOWED_STATUS_TRANSITIONS, SHIPMENT_STATUSES } from '@shared/shippingRules.js';
 
 export default function StaffQueuePage() {
@@ -31,6 +33,8 @@ export default function StaffQueuePage() {
     photoDataUrl: '',
   });
   const [submitting, setSubmitting] = useState(false);
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [otpVerifyStatus, setOtpVerifyStatus] = useState('');
 
   async function loadQueue() {
     setLoading(true);
@@ -67,6 +71,13 @@ export default function StaffQueuePage() {
     }
   }, [user, statusFilter]);
 
+  useRealtimeStream({
+    enabled: Boolean(user && (user.role === 'staff' || user.role === 'admin')),
+    onEvent: () => {
+      loadQueue();
+    },
+  });
+
   const selected = shipments.find((s) => s._id === selectedId) || null;
   const allowedNextStatuses = selected ? ALLOWED_STATUS_TRANSITIONS[selected.currentStatus] || [] : [];
   const canRecordOutcome =
@@ -77,6 +88,7 @@ export default function StaffQueuePage() {
     setSelectedId(s._id);
     setFeedback('');
     setError('');
+    setOtpVerifyStatus('');
     const nextList = ALLOWED_STATUS_TRANSITIONS[s.currentStatus] || [];
     setEventForm({
       status: nextList[0] || s.currentStatus,
@@ -147,6 +159,31 @@ export default function StaffQueuePage() {
       setError(extractErrorMessage(err));
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function handleVerifyOtp() {
+    if (!selected || !deliveryForm.confirmationCode.trim()) return;
+    setOtpVerifyStatus('checking');
+    try {
+      const { data } = await api.post(`/staff/shipments/${selected._id}/verify-otp`, {
+        otp: deliveryForm.confirmationCode.trim(),
+      });
+      setOtpVerifyStatus(data.verified ? 'verified' : 'mismatch');
+    } catch {
+      setOtpVerifyStatus('mismatch');
+    }
+  }
+
+  function handleScannedCode(code) {
+    setScannerOpen(false);
+    const match = shipments.find((s) => s.trackingId.toUpperCase() === code.toUpperCase());
+    if (match) {
+      selectShipment(match);
+      setFeedback(`Scanned and opened waybill ${match.trackingId}.`);
+    } else {
+      setSearch(code);
+      setFeedback(`Scanned ${code} — click Find to search all queues.`);
     }
   }
 
@@ -233,6 +270,15 @@ export default function StaffQueuePage() {
               Find
             </button>
           </form>
+
+          <button
+            type="button"
+            onClick={() => setScannerOpen(true)}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#FDF2F7] dark:bg-[#543247] hover:bg-[#FCE7F3] dark:hover:bg-[#5F3A51] text-[#C02669] dark:text-[#F472B6] text-xs font-semibold shadow-card cursor-pointer"
+          >
+            <QrCode className="w-4 h-4" aria-hidden="true" />
+            <span>Scan Waybill QR</span>
+          </button>
         </div>
       </div>
 
@@ -481,16 +527,38 @@ export default function StaffQueuePage() {
                         <label htmlFor="dlv-code" className="block text-xs font-medium text-[#5C5162] dark:text-[#D8D6E0] mb-1.5">
                           Delivery OTP / Code
                         </label>
-                        <input
-                          id="dlv-code"
-                          type="text"
-                          value={deliveryForm.confirmationCode}
-                          onChange={(e) =>
-                            setDeliveryForm({ ...deliveryForm, confirmationCode: e.target.value })
-                          }
-                          placeholder="e.g. 4829"
-                          className="w-full bg-[#F7F3F6] dark:bg-[#474B57] focus:bg-white dark:focus:bg-[#525766] focus:ring-2 focus:ring-[#C02669]/30 rounded-xl px-3.5 py-2.5 text-sm font-mono-tabular text-[#1C1520] dark:text-[#F5F2F7] placeholder:text-[#8C8092] dark:placeholder:text-[#B8BAC6] outline-none"
-                        />
+                        <div className="flex gap-1.5">
+                          <input
+                            id="dlv-code"
+                            type="text"
+                            value={deliveryForm.confirmationCode}
+                            onChange={(e) => {
+                              setOtpVerifyStatus('');
+                              setDeliveryForm({ ...deliveryForm, confirmationCode: e.target.value });
+                            }}
+                            placeholder="e.g. 4829"
+                            className="flex-1 min-w-0 bg-[#F7F3F6] dark:bg-[#474B57] focus:bg-white dark:focus:bg-[#525766] focus:ring-2 focus:ring-[#C02669]/30 rounded-xl px-3 py-2.5 text-sm font-mono-tabular text-[#1C1520] dark:text-[#F5F2F7] placeholder:text-[#8C8092] dark:placeholder:text-[#B8BAC6] outline-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={handleVerifyOtp}
+                            title="Verify Handover OTP"
+                            className="inline-flex items-center gap-1 px-2.5 rounded-xl bg-[#FDF2F7] dark:bg-[#543247] text-[#C02669] dark:text-[#F472B6] text-xs font-semibold cursor-pointer shrink-0"
+                          >
+                            <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>Verify</span>
+                          </button>
+                        </div>
+                        {otpVerifyStatus === 'verified' && (
+                          <p className="mt-1 text-[11px] font-semibold text-[#15803D] dark:text-[#4ADE80]">
+                            OTP matched securely
+                          </p>
+                        )}
+                        {otpVerifyStatus === 'mismatch' && (
+                          <p className="mt-1 text-[11px] font-semibold text-[#B91C1C] dark:text-[#FCA5A5]">
+                            OTP mismatch — check recipient pass
+                          </p>
+                        )}
                       </div>
                     </div>
                     <div>
@@ -585,6 +653,13 @@ export default function StaffQueuePage() {
           )}
         </div>
       </div>
+      {scannerOpen && (
+        <QrScannerModal
+          sampleIds={shipments.map((s) => s.trackingId)}
+          onScan={handleScannedCode}
+          onClose={() => setScannerOpen(false)}
+        />
+      )}
     </main>
   );
 }

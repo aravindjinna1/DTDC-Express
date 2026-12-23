@@ -3,6 +3,7 @@ import { authenticate, requireRole } from '../middleware/auth.js';
 import {
   createRate,
   createUser,
+  getSlaAnalytics,
   listAuditLogs,
   listRates,
   listShipments,
@@ -18,6 +19,7 @@ router.use(authenticate, requireRole('admin'));
 
 router.get('/shipments', listShipments);
 router.patch('/shipments/:id', overrideShipment);
+router.get('/sla-analytics', getSlaAnalytics);
 router.get('/rates', listRates);
 router.post('/rates', createRate);
 router.patch('/rates/:id', updateRate);

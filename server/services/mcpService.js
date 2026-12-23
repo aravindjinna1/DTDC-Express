@@ -9,6 +9,11 @@ import {
   SERVICE_TYPES,
   SUPPORTED_COUNTRIES,
 } from '../shared/shippingRules.js';
+import {
+  buildRouteWaypoints,
+  compareCarbonAcrossServices,
+  recommendOptimalBox,
+} from '../shared/logisticsIntelligence.js';
 
 export const MCP_PROTOCOL_VERSION = '2024-11-05';
 
@@ -56,6 +61,45 @@ export const MCP_TOOLS = [
         country: { type: 'string' },
       },
       required: ['postalCode'],
+    },
+  },
+  {
+    name: 'compare_carbon_footprint',
+    description: 'Compare estimated CO2 emissions across domestic or international shipping tiers for a route.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        originCity: { type: 'string' },
+        originCountry: { type: 'string' },
+        destinationCity: { type: 'string' },
+        destinationCountry: { type: 'string' },
+        weightKg: { type: 'number' },
+      },
+      required: ['originCity', 'destinationCity', 'weightKg'],
+    },
+  },
+  {
+    name: 'recommend_optimal_box',
+    description: 'Recommend the smallest fitting box preset and compare actual vs volumetric weight.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        items: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              name: { type: 'string' },
+              qty: { type: 'number' },
+              lengthCm: { type: 'number' },
+              widthCm: { type: 'number' },
+              heightCm: { type: 'number' },
+              weightKg: { type: 'number' },
+            },
+          },
+        },
+      },
+      required: ['items'],
     },
   },
 ];
@@ -132,6 +176,31 @@ export async function callMcpTool(name, args = {}) {
         return { isError: true, data: { error: 'postalCode is required.' } };
       }
       return { isError: false, data: checkPostalServiceability(postalCode, country) };
+    }
+    case 'compare_carbon_footprint': {
+      const originCity = safeText(args.originCity, 80);
+      const destinationCity = safeText(args.destinationCity, 80);
+      const originCountry = safeText(args.originCountry, 60) || 'India';
+      const destinationCountry = safeText(args.destinationCountry, 60) || 'India';
+      const weightKg = Number(args.weightKg) || 1;
+      const route = buildRouteWaypoints(
+        { city: originCity, country: originCountry },
+        { city: destinationCity, country: destinationCountry }
+      );
+      return {
+        isError: false,
+        data: {
+          route,
+          comparisons: compareCarbonAcrossServices({
+            distanceKm: route.totalDistanceKm,
+            weightKg,
+            isInternational: route.isInternational,
+          }),
+        },
+      };
+    }
+    case 'recommend_optimal_box': {
+      return { isError: false, data: recommendOptimalBox(args.items || []) };
     }
     default:
       return null;

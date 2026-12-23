@@ -24,6 +24,7 @@ export default function Navbar() {
 
   if (user?.role === 'customer') {
     navLinks.push({ to: '/dashboard', label: 'My Shipments' });
+    navLinks.push({ to: '/hub', label: 'Business Hub' });
     navLinks.push({ to: '/addresses', label: 'Addresses' });
     navLinks.push({ to: '/profile', label: 'Profile' });
   } else if (user?.role === 'staff') {
@@ -31,6 +32,7 @@ export default function Navbar() {
     navLinks.push({ to: '/profile', label: 'Profile' });
   } else if (user?.role === 'admin') {
     navLinks.push({ to: '/admin', label: 'Admin' });
+    navLinks.push({ to: '/hub', label: 'Business Hub' });
     navLinks.push({ to: '/staff', label: 'Operations' });
     navLinks.push({ to: '/profile', label: 'Profile' });
   } else {

@@ -10,13 +10,18 @@ import {
   Package,
   Plus,
   Printer,
+  QrCode,
   Search,
+  ShieldAlert,
   ShieldCheck,
 } from 'lucide-react';
 import { api, extractErrorMessage } from '../api/client.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import StatusText from '../components/StatusText.jsx';
 import PrintableWaybillModal from '../components/PrintableWaybillModal.jsx';
+import LiveRouteMap from '../components/LiveRouteMap.jsx';
+import DeliveryPassModal from '../components/DeliveryPassModal.jsx';
+import { useRealtimeStream } from '../hooks/useRealtimeStream.js';
 import { canCustomerModifyShipment, PICKUP_SLOTS } from '@shared/shippingRules.js';
 
 export function CustomerDashboardPage() {
@@ -51,6 +56,13 @@ export function CustomerDashboardPage() {
   useEffect(() => {
     if (user) loadShipments();
   }, [user, statusFilter]);
+
+  useRealtimeStream({
+    enabled: Boolean(user),
+    onEvent: () => {
+      loadShipments();
+    },
+  });
 
   async function handleMarkAllRead() {
     try {
@@ -128,13 +140,21 @@ export function CustomerDashboardPage() {
             My Shipments
           </h1>
         </div>
-        <Link
-          to="/book"
-          className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#C02669] hover:bg-[#A61D59] text-white text-sm font-semibold shadow-magenta-btn whitespace-nowrap shrink-0"
-        >
-          <Plus className="w-4 h-4" aria-hidden="true" />
-          <span>New Parcel Booking</span>
-        </Link>
+        <div className="flex flex-wrap items-center gap-3">
+          <Link
+            to="/hub"
+            className="inline-flex items-center gap-2 px-4 py-3 rounded-xl bg-white dark:bg-[#3B3E48] text-[#1C1520] dark:text-[#F5F2F7] text-sm font-semibold shadow-card hover:text-[#C02669] dark:hover:text-[#F472B6] whitespace-nowrap shrink-0"
+          >
+            <span>Business Hub</span>
+          </Link>
+          <Link
+            to="/book"
+            className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#C02669] hover:bg-[#A61D59] text-white text-sm font-semibold shadow-magenta-btn whitespace-nowrap shrink-0"
+          >
+            <Plus className="w-4 h-4" aria-hidden="true" />
+            <span>New Parcel Booking</span>
+          </Link>
+        </div>
       </div>
 
       {/* KPI Row */}
@@ -361,6 +381,7 @@ export function ShipmentDetailPage() {
   const [error, setError] = useState('');
   const [actionNotice, setActionNotice] = useState('');
   const [printOpen, setPrintOpen] = useState(false);
+  const [passOpen, setPassOpen] = useState(false);
 
   const [rescheduleOpen, setRescheduleOpen] = useState(false);
   const [rescheduleDate, setRescheduleDate] = useState(new Date().toISOString().slice(0, 10));
@@ -369,6 +390,24 @@ export function ShipmentDetailPage() {
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
   const [actionLoading, setActionLoading] = useState(false);
+
+  // In-transit delivery controls
+  const [prefOpen, setPrefOpen] = useState(false);
+  const [prefForm, setPrefForm] = useState({
+    mode: 'doorstep',
+    pickupHubName: '',
+    gateInstructions: '',
+    preferredDate: '',
+  });
+
+  // Claim / exception mini-form
+  const [claimOpen, setClaimOpen] = useState(false);
+  const [claimForm, setClaimForm] = useState({
+    type: 'Delay',
+    claimedAmount: '500',
+    description: '',
+    evidencePhotoUrl: '',
+  });
 
   useEffect(() => {
     if (!user) return;
@@ -383,6 +422,14 @@ export function ShipmentDetailPage() {
         }
         if (data.shipment?.pickupSchedule?.slot) {
           setRescheduleSlot(data.shipment.pickupSchedule.slot);
+        }
+        if (data.shipment?.inTransitPreference) {
+          setPrefForm({
+            mode: data.shipment.inTransitPreference.mode || 'doorstep',
+            pickupHubName: data.shipment.inTransitPreference.pickupHubName || '',
+            gateInstructions: data.shipment.inTransitPreference.gateInstructions || '',
+            preferredDate: data.shipment.inTransitPreference.preferredDate || '',
+          });
         }
       })
       .catch((err) => setError(extractErrorMessage(err)))
@@ -421,6 +468,64 @@ export function ShipmentDetailPage() {
       setEvents(data.events || []);
       setCancelOpen(false);
       setActionNotice('Booking cancelled before collection.');
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setActionLoading(false);
+    }
+  }
+
+  async function handleSavePreferences(e) {
+    e.preventDefault();
+    setError('');
+    setActionNotice('');
+    setActionLoading(true);
+    try {
+      const { data } = await api.patch(`/shipments/${id}/delivery-preferences`, prefForm);
+      setShipment(data.shipment);
+      setPrefOpen(false);
+      setActionNotice('In-transit delivery preferences updated.');
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setActionLoading(false);
+    }
+  }
+
+  function handleClaimPhoto(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 500 * 1024) {
+      setError('Evidence photo must be PNG, JPEG, or WebP under 500 KB.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setClaimForm((prev) => ({ ...prev, evidencePhotoUrl: reader.result }));
+      }
+    };
+    reader.readAsDataURL(file);
+  }
+
+  async function handleFileClaim(e) {
+    e.preventDefault();
+    if (!shipment) return;
+    setError('');
+    setActionNotice('');
+    setActionLoading(true);
+    try {
+      await api.post('/features/claims', {
+        shipmentId: shipment._id,
+        trackingId: shipment.trackingId,
+        type: claimForm.type.toLowerCase(),
+        claimAmount: Number(claimForm.claimedAmount),
+        description: claimForm.description,
+        photoDataUrl: claimForm.evidencePhotoUrl,
+      });
+      setClaimOpen(false);
+      setClaimForm({ type: 'Delay', claimedAmount: '500', description: '', evidencePhotoUrl: '' });
+      setActionNotice('Claim submitted. Track resolution status inside the Business Hub.');
     } catch (err) {
       setError(extractErrorMessage(err));
     } finally {
@@ -493,6 +598,14 @@ export function ShipmentDetailPage() {
                 </h1>
               </div>
               <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setPassOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#FDF2F7] dark:bg-[#543247] text-xs font-semibold text-[#C02669] dark:text-[#F472B6] cursor-pointer"
+                >
+                  <QrCode className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Delivery Pass &amp; QR</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => setPrintOpen(true)}
@@ -668,7 +781,171 @@ export function ShipmentDetailPage() {
                 )}
               </div>
             )}
+
+            {/* In-Transit Controls & Claims */}
+            <div className="mt-6 pt-6 border-t border-black/5 dark:border-white/10 space-y-4">
+              <div className="flex flex-wrap items-center gap-3">
+                {shipment.currentStatus !== 'Delivered' && shipment.currentStatus !== 'Cancelled' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPrefOpen((v) => !v);
+                      setClaimOpen(false);
+                    }}
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#EFF6FF] dark:bg-[#2D485F] text-[#1D4ED8] dark:text-[#7DD3FC] text-xs font-semibold cursor-pointer"
+                  >
+                    <MapPin className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>In-Transit Delivery Controls</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setClaimOpen((v) => !v);
+                    setPrefOpen(false);
+                  }}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#FAF8FA] dark:bg-[#474B57] text-[#1C1520] dark:text-[#F5F2F7] hover:text-[#C02669] dark:hover:text-[#F472B6] text-xs font-semibold cursor-pointer"
+                >
+                  <ShieldAlert className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>File Claim / Report Issue</span>
+                </button>
+                {shipment.handoverOtp && (
+                  <span className="text-xs font-mono-tabular px-3 py-1.5 rounded-xl bg-[#FDF2F7] dark:bg-[#543247] text-[#831843] dark:text-[#F9A8D4]">
+                    Handover OTP: <strong>{shipment.handoverOtp}</strong>
+                  </span>
+                )}
+              </div>
+
+              {prefOpen && (
+                <form
+                  onSubmit={handleSavePreferences}
+                  className="bg-[#FAF8FA] dark:bg-[#363943] rounded-2xl p-5 grid grid-cols-1 sm:grid-cols-2 gap-4"
+                >
+                  <div>
+                    <label className="block text-xs font-medium text-[#5C5162] dark:text-[#D8D6E0] mb-1">
+                      Delivery Mode
+                    </label>
+                    <select
+                      value={prefForm.mode}
+                      onChange={(e) => setPrefForm({ ...prefForm, mode: e.target.value })}
+                      className="w-full bg-white dark:bg-[#474B57] rounded-xl px-3 py-2 text-sm text-[#1C1520] dark:text-[#F5F2F7] outline-none"
+                    >
+                      <option value="doorstep">Doorstep Delivery</option>
+                      <option value="hub_pickup">Hold at Nearby Hub / Locker</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-[#5C5162] dark:text-[#D8D6E0] mb-1">
+                      Preferred Delivery Date
+                    </label>
+                    <input
+                      type="date"
+                      value={prefForm.preferredDate}
+                      onChange={(e) => setPrefForm({ ...prefForm, preferredDate: e.target.value })}
+                      className="w-full bg-white dark:bg-[#474B57] rounded-xl px-3 py-2 text-sm font-mono-tabular text-[#1C1520] dark:text-[#F5F2F7] outline-none"
+                    />
+                  </div>
+                  {prefForm.mode === 'hub_pickup' && (
+                    <div className="sm:col-span-2">
+                      <label className="block text-xs font-medium text-[#5C5162] dark:text-[#D8D6E0] mb-1">
+                        Preferred Hub / Locker Name
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={prefForm.pickupHubName}
+                        onChange={(e) => setPrefForm({ ...prefForm, pickupHubName: e.target.value })}
+                        placeholder="e.g. Indiranagar Smart Locker Hub"
+                        className="w-full bg-white dark:bg-[#474B57] rounded-xl px-3 py-2 text-sm text-[#1C1520] dark:text-[#F5F2F7] outline-none"
+                      />
+                    </div>
+                  )}
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-medium text-[#5C5162] dark:text-[#D8D6E0] mb-1">
+                      Gate / Courier Instructions
+                    </label>
+                    <input
+                      type="text"
+                      value={prefForm.gateInstructions}
+                      onChange={(e) => setPrefForm({ ...prefForm, gateInstructions: e.target.value })}
+                      placeholder="e.g. Call on arrival / Leave with reception desk"
+                      className="w-full bg-white dark:bg-[#474B57] rounded-xl px-3 py-2 text-sm text-[#1C1520] dark:text-[#F5F2F7] outline-none"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <button
+                      type="submit"
+                      disabled={actionLoading}
+                      className="px-5 py-2.5 rounded-xl bg-[#C02669] hover:bg-[#A61D59] text-white text-xs font-semibold cursor-pointer"
+                    >
+                      Save Delivery Preferences
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {claimOpen && (
+                <form
+                  onSubmit={handleFileClaim}
+                  className="bg-[#FAF8FA] dark:bg-[#363943] rounded-2xl p-5 space-y-3"
+                >
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <select
+                      value={claimForm.type}
+                      onChange={(e) => setClaimForm({ ...claimForm, type: e.target.value })}
+                      className="bg-white dark:bg-[#474B57] rounded-xl px-3 py-2 text-sm text-[#1C1520] dark:text-[#F5F2F7] outline-none"
+                    >
+                      <option value="Delay">Delay</option>
+                      <option value="Damage">Damage</option>
+                      <option value="Lost">Lost</option>
+                      <option value="Missing Item">Missing Item</option>
+                      <option value="Address Issue">Address Issue</option>
+                    </select>
+                    <input
+                      type="number"
+                      min="0"
+                      required
+                      value={claimForm.claimedAmount}
+                      onChange={(e) => setClaimForm({ ...claimForm, claimedAmount: e.target.value })}
+                      placeholder="Claim amount INR"
+                      className="bg-white dark:bg-[#474B57] rounded-xl px-3 py-2 text-sm font-mono-tabular text-[#1C1520] dark:text-[#F5F2F7] outline-none"
+                    />
+                  </div>
+                  <textarea
+                    required
+                    rows={2}
+                    value={claimForm.description}
+                    onChange={(e) => setClaimForm({ ...claimForm, description: e.target.value })}
+                    placeholder="Describe the issue with this shipment..."
+                    className="w-full bg-white dark:bg-[#474B57] rounded-xl p-3 text-sm text-[#1C1520] dark:text-[#F5F2F7] outline-none"
+                  />
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      onChange={handleClaimPhoto}
+                      className="text-xs text-[#5C5162] dark:text-[#D8D6E0]"
+                    />
+                    <button
+                      type="submit"
+                      disabled={actionLoading}
+                      className="px-5 py-2 rounded-xl bg-[#C02669] hover:bg-[#A61D59] text-white text-xs font-semibold cursor-pointer"
+                    >
+                      Submit Claim
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
           </section>
+
+          <LiveRouteMap
+            origin={shipment.pickupAddress}
+            destination={shipment.deliveryAddress}
+            serviceType={shipment.serviceType}
+            currentStatus={shipment.currentStatus}
+            carbonKg={shipment.carbonKg || 0}
+          />
 
           {/* Proof of Delivery Card */}
           {shipment.proofOfDelivery?.confirmationCode && (
@@ -744,6 +1021,13 @@ export function ShipmentDetailPage() {
 
       {printOpen && shipment && (
         <PrintableWaybillModal shipment={shipment} onClose={() => setPrintOpen(false)} />
+      )}
+      {passOpen && shipment && (
+        <DeliveryPassModal
+          trackingId={shipment.trackingId}
+          handoverOtp={shipment.handoverOtp || ''}
+          onClose={() => setPassOpen(false)}
+        />
       )}
     </main>
   );

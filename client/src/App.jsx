@@ -13,6 +13,7 @@ import AddressesPage from './pages/AddressesPage.jsx';
 import StaffQueuePage from './pages/StaffQueuePage.jsx';
 import AdminConsolePage from './pages/AdminConsolePage.jsx';
 import ProfilePage from './pages/ProfilePage.jsx';
+import BusinessHubPage from './pages/BusinessHubPage.jsx';
 
 export default function App() {
   return (
@@ -34,6 +35,7 @@ export default function App() {
                   <Route path="/addresses" element={<AddressesPage />} />
                   <Route path="/staff" element={<StaffQueuePage />} />
                   <Route path="/admin" element={<AdminConsolePage />} />
+                  <Route path="/hub" element={<BusinessHubPage />} />
                   <Route path="/profile" element={<ProfilePage />} />
                   <Route path="*" element={<HomePage />} />
                 </Routes>

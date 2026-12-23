@@ -261,6 +261,11 @@ export function maskPublicShipment(shipment, events = []) {
     estimatedWindow:
       (SERVICE_ETA_DAYS[shipment.zone] && SERVICE_ETA_DAYS[shipment.zone][shipment.serviceType]) ||
       '2-4 business days',
+    carbonKg: Number(shipment.carbonKg) || 0,
+    slaDueAt: shipment.slaDueAt || undefined,
+    deliveryMode: shipment.inTransitPreference?.deliveryMode || 'doorstep',
+    pickupHubName: shipment.inTransitPreference?.pickupHubName || '',
+    hasCustomsDocs: Boolean(shipment.customsData?.invoiceNumber || shipment.zone === 'International'),
     origin: {
       city: shipment.pickupAddress?.city || '',
       state: shipment.pickupAddress?.state || '',

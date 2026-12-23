@@ -2,6 +2,8 @@ import mongoose from 'mongoose';
 import { Shipment, ShipmentAssignment, TrackingEvent } from '../models/index.js';
 import { safeText } from '../middleware/auth.js';
 import { createShipmentNotification } from '../services/notificationService.js';
+import { broadcastEvent } from '../services/realtimeService.js';
+import { dispatchWebhooks } from '../services/webhookService.js';
 import { isValidStatusTransition, SHIPMENT_STATUSES } from '../shared/shippingRules.js';
 
 const SAFE_IMAGE_DATA_URL_RE = /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/;
@@ -134,6 +136,8 @@ export async function addTrackingEvent(req, res, next) {
     });
 
     const events = await TrackingEvent.find({ shipmentId: shipment._id }).sort({ eventAt: 1 }).lean();
+    broadcastEvent('shipment_updated', { trackingId: shipment.trackingId, status: nextStatus, location });
+    dispatchWebhooks('shipment.status_updated', { trackingId: shipment.trackingId, status: nextStatus, location }, shipment.customerId);
     res.status(201).json({ shipment, event, events });
   } catch (err) {
     next(err);
@@ -188,6 +192,8 @@ export async function updateShipmentStatus(req, res, next) {
     });
 
     const events = await TrackingEvent.find({ shipmentId: shipment._id }).sort({ eventAt: 1 }).lean();
+    broadcastEvent('shipment_updated', { trackingId: shipment.trackingId, status: nextStatus, location });
+    dispatchWebhooks('shipment.status_updated', { trackingId: shipment.trackingId, status: nextStatus, location }, shipment.customerId);
     res.json({ shipment, event, events });
   } catch (err) {
     next(err);
@@ -276,7 +282,36 @@ export async function recordDeliveryOutcome(req, res, next) {
     });
 
     const events = await TrackingEvent.find({ shipmentId: shipment._id }).sort({ eventAt: 1 }).lean();
+    broadcastEvent('shipment_updated', { trackingId: shipment.trackingId, status: outcome, location });
+    dispatchWebhooks(
+      outcome === 'Delivered' ? 'shipment.delivered' : 'shipment.status_updated',
+      { trackingId: shipment.trackingId, status: outcome, location },
+      shipment.customerId
+    );
     res.json({ shipment, event, events });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function verifyDeliveryOtp(req, res, next) {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid shipment identifier.' });
+    }
+    const shipment = await Shipment.findById(req.params.id).select('trackingId handoverOtp').lean();
+    if (!shipment) {
+      return res.status(404).json({ error: 'Shipment not found.' });
+    }
+    const otp = safeText(req.body?.otp, 12);
+    const verified = Boolean(shipment.handoverOtp) && otp === shipment.handoverOtp;
+    res.json({
+      verified,
+      trackingId: shipment.trackingId,
+      message: verified
+        ? 'Handover OTP matches recipient delivery pass.'
+        : 'OTP does not match the recipient delivery pass.',
+    });
   } catch (err) {
     next(err);
   }

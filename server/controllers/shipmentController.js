@@ -5,9 +5,12 @@ import {
   ShipmentAssignment,
   TrackingEvent,
   User,
+  WalletTransaction,
 } from '../models/index.js';
 import { safeText } from '../middleware/auth.js';
 import { createShipmentNotification } from '../services/notificationService.js';
+import { broadcastEvent } from '../services/realtimeService.js';
+import { dispatchWebhooks } from '../services/webhookService.js';
 import {
   calculateShippingQuote,
   canCustomerModifyShipment,
@@ -22,6 +25,13 @@ import {
   PICKUP_SLOTS,
   SERVICE_TYPES,
 } from '../shared/shippingRules.js';
+import {
+  buildRouteWaypoints,
+  calculateCarbonEstimate,
+  calculateInsurancePremium,
+  computeSlaDueAt,
+  generateHandoverOtp,
+} from '../shared/logisticsIntelligence.js';
 
 function sanitizeShipmentAddress(addr = {}, label = 'Address') {
   const contactName = safeText(addr.contactName, 100);
@@ -218,7 +228,39 @@ export async function createShipment(req, res, next) {
       rateRule: activeRule,
     });
 
+    const declaredValue = Math.max(0, Number(req.body?.declaredValue) || 0);
+    const insurancePremium = req.body?.includeInsurance ? calculateInsurancePremium(declaredValue) : 0;
+    const totalWithInsurance = breakdown.totalCharge + insurancePremium;
+
+    const route = buildRouteWaypoints(pickupParsed.data, deliveryParsed.data, serviceType);
+    const carbonKg = calculateCarbonEstimate({
+      distanceKm: route.totalDistanceKm,
+      weightKg,
+      serviceType,
+    }).kgCo2;
+
+    const payWithWallet = Boolean(req.body?.payWithWallet);
+    if (payWithWallet) {
+      const userDoc = await User.findById(req.user._id).select('walletBalance').lean();
+      if ((Number(userDoc?.walletBalance) || 0) < totalWithInsurance) {
+        return res.status(400).json({
+          error: `Insufficient wallet balance (₹${userDoc?.walletBalance || 0}). Top up in Business Hub or switch to standard payment.`,
+        });
+      }
+    }
+
     const trackingId = await createUniqueTrackingId();
+    const rawCustoms = req.body?.customsData || {};
+    const customsData = zone === 'International'
+      ? {
+          hsCode: safeText(rawCustoms.hsCode, 24) || '9999.00',
+          invoiceNumber: safeText(rawCustoms.invoiceNumber, 40) || `INV-${trackingId.slice(-6)}`,
+          contentsDescription: safeText(rawCustoms.contentsDescription, 240) || `${parcelType} international shipment`,
+          countryOfOrigin: safeText(rawCustoms.countryOfOrigin, 60) || pickupParsed.data.country,
+          exportReason: safeText(rawCustoms.exportReason, 60) || 'Commercial Sample',
+          checklistConfirmed: Boolean(rawCustoms.checklistConfirmed),
+        }
+      : undefined;
 
     const shipment = await Shipment.create({
       trackingId,
@@ -231,12 +273,35 @@ export async function createShipment(req, res, next) {
       handlingInstructions,
       serviceType,
       zone,
-      estimatedCharge: breakdown.totalCharge,
-      chargeBreakdown: breakdown,
+      estimatedCharge: totalWithInsurance,
+      chargeBreakdown: { ...breakdown, totalCharge: totalWithInsurance },
       paymentStatus: 'Paid',
       currentStatus: 'Booked',
       pickupSchedule: scheduleParsed.data,
+      handoverOtp: generateHandoverOtp(),
+      declaredValue,
+      insurancePremium,
+      carbonKg,
+      boxPreset: safeText(req.body?.boxPreset, 80),
+      customsData,
+      slaDueAt: computeSlaDueAt(new Date(), serviceType),
     });
+
+    if (payWithWallet) {
+      const updatedUser = await User.findByIdAndUpdate(
+        req.user._id,
+        { $inc: { walletBalance: -totalWithInsurance } },
+        { new: true }
+      ).select('walletBalance');
+      await WalletTransaction.create({
+        userId: req.user._id,
+        type: 'debit',
+        amount: totalWithInsurance,
+        balanceAfter: Math.max(0, updatedUser.walletBalance),
+        description: `Parcel booking ${trackingId} (${serviceType})`,
+        referenceId: trackingId,
+      });
+    }
 
     const initialEvent = await TrackingEvent.create({
       shipmentId: shipment._id,
@@ -266,6 +331,8 @@ export async function createShipment(req, res, next) {
       message: `Pickup scheduled for ${scheduleParsed.data.date} (${scheduleParsed.data.slot}) to ${deliveryParsed.data.city}.`,
     });
 
+    broadcastEvent('shipment_updated', { trackingId: shipment.trackingId, status: 'Booked' });
+    dispatchWebhooks('shipment.booked', { trackingId: shipment.trackingId, zone, serviceType, totalCharge: totalWithInsurance }, req.user._id);
     res.status(201).json({ shipment, events: [initialEvent] });
   } catch (err) {
     next(err);
@@ -535,6 +602,63 @@ export async function getShipmentById(req, res, next) {
       .lean();
 
     res.json({ shipment, events });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function updateDeliveryPreferences(req, res, next) {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid shipment identifier.' });
+    }
+    const shipment = await Shipment.findById(req.params.id);
+    if (!shipment) {
+      return res.status(404).json({ error: 'Shipment record not found.' });
+    }
+    const isOwner = String(shipment.customerId) === String(req.user._id);
+    if (!isOwner && req.user.role !== 'admin') {
+      return res.status(403).json({ error: 'You are not authorized to update delivery preferences.' });
+    }
+    if (['Delivered', 'Cancelled'].includes(shipment.currentStatus)) {
+      return res.status(400).json({
+        error: `Delivery preferences cannot be changed once shipment is "${shipment.currentStatus}".`,
+      });
+    }
+
+    const deliveryMode = req.body?.deliveryMode === 'hub_pickup' ? 'hub_pickup' : 'doorstep';
+    const pickupHubName = safeText(req.body?.pickupHubName, 120);
+    const gateInstructions = safeText(req.body?.gateInstructions, 240);
+    const preferredDate = safeText(req.body?.preferredDate, 24);
+
+    if (deliveryMode === 'hub_pickup' && !pickupHubName) {
+      return res.status(400).json({ error: 'Please select a nearby pickup hub or locker location.' });
+    }
+
+    shipment.inTransitPreference = {
+      deliveryMode,
+      pickupHubName: deliveryMode === 'hub_pickup' ? pickupHubName : '',
+      gateInstructions,
+      preferredDate,
+    };
+    await shipment.save();
+
+    const event = await TrackingEvent.create({
+      shipmentId: shipment._id,
+      status: shipment.currentStatus,
+      location: deliveryMode === 'hub_pickup' ? pickupHubName : `${shipment.deliveryAddress.city} Delivery Desk`,
+      hubCode: 'PREF-UPD',
+      remarks:
+        deliveryMode === 'hub_pickup'
+          ? `Recipient switched delivery to hub pickup at ${pickupHubName}.${gateInstructions ? ` Note: ${gateInstructions}` : ''}`
+          : `Delivery preference updated.${gateInstructions ? ` Gate instructions: ${gateInstructions}` : ''}${preferredDate ? ` Preferred date: ${preferredDate}.` : ''}`,
+      updatedBy: req.user._id,
+      eventAt: new Date(),
+    });
+
+    broadcastEvent('shipment_updated', { trackingId: shipment.trackingId, status: shipment.currentStatus });
+    const events = await TrackingEvent.find({ shipmentId: shipment._id }).sort({ eventAt: 1 }).lean();
+    res.json({ shipment, event, events });
   } catch (err) {
     next(err);
   }

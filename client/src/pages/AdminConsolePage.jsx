@@ -1,9 +1,19 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { CheckCircle2, Plus, Search } from 'lucide-react';
+import {
+  BarChart,
+  Bar,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import { AlertTriangle, CheckCircle2, Plus, Search } from 'lucide-react';
 import { api, extractErrorMessage } from '../api/client.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import StatusText from '../components/StatusText.jsx';
+import { useRealtimeStream } from '../hooks/useRealtimeStream.js';
 import { SERVICE_TYPES, SHIPMENT_STATUSES, ZONES } from '@shared/shippingRules.js';
 
 export default function AdminConsolePage() {
@@ -44,20 +54,53 @@ export default function AdminConsolePage() {
   // Audit logs
   const [logs, setLogs] = useState([]);
 
+  // SLA Analytics & Claims Queue
+  const [sla, setSla] = useState({
+    summary: { onTime: 0, atRisk: 0, delayed: 0, delivered: 0 },
+    corridors: [],
+    alerts: [],
+  });
+  const [claims, setClaims] = useState([]);
+  const [claimNotes, setClaimNotes] = useState({});
+
   async function loadAllAdminData() {
     setError('');
     try {
-      const [shipRes, rateRes, userRes, logRes] = await Promise.all([
+      const [shipRes, rateRes, userRes, logRes, slaRes, claimRes] = await Promise.all([
         api.get('/admin/shipments', { params: shipFilter }),
         api.get('/admin/rates'),
         api.get('/admin/users'),
         api.get('/admin/audit-logs'),
+        api.get('/admin/sla-analytics').catch(() => ({
+          data: { summary: { onTime: 0, atRisk: 0, delayed: 0, delivered: 0 }, corridors: [], alerts: [] },
+        })),
+        api.get('/features/claims').catch(() => ({ data: { claims: [] } })),
       ]);
       setShipments(shipRes.data.shipments || []);
       setStats(shipRes.data.stats || { totalShipments: 0, totalRevenue: 0, statusCounts: {} });
       setRates(rateRes.data.rates || []);
       setUsers(userRes.data.users || []);
       setLogs(logRes.data.logs || []);
+      const slaCounts = slaRes.data.counts || {};
+      setSla({
+        summary: {
+          onTime: slaCounts.onTime ?? 0,
+          atRisk: slaCounts.atRisk ?? 0,
+          delayed: slaCounts.delayed ?? 0,
+          delivered: slaCounts.completed ?? 0,
+        },
+        corridors: (slaRes.data.corridors || []).map((c) => ({
+          corridor: c.corridor,
+          avgHours: c.avgTransitHours ?? c.avgHours ?? 0,
+          delayed: c.delayedCount ?? c.delayed ?? 0,
+        })),
+        alerts: (slaRes.data.alerts || []).map((al) => ({
+          ...al,
+          state: al.slaStatus || al.state || 'At Risk',
+          hoursDelta: al.hoursRemaining ?? al.hoursDelta ?? 0,
+        })),
+      });
+      setClaims(claimRes.data.claims || []);
     } catch (err) {
       setError(extractErrorMessage(err));
     }
@@ -68,6 +111,28 @@ export default function AdminConsolePage() {
       loadAllAdminData();
     }
   }, [user]);
+
+  useRealtimeStream({
+    enabled: user?.role === 'admin',
+    onEvent: () => {
+      loadAllAdminData();
+    },
+  });
+
+  async function handleResolveClaim(claim, nextStatus) {
+    setError('');
+    setFeedback('');
+    try {
+      await api.patch(`/features/claims/${claim._id}`, {
+        status: nextStatus,
+        resolutionNote: claimNotes[claim._id] || `Marked ${nextStatus} by operations admin.`,
+      });
+      setFeedback(`Claim for ${claim.trackingId} updated to ${nextStatus}.`);
+      await loadAllAdminData();
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    }
+  }
 
   async function handleShipmentSearch(e) {
     e.preventDefault();
@@ -198,6 +263,7 @@ export default function AdminConsolePage() {
         <div className="inline-flex flex-wrap gap-1 p-1 bg-white dark:bg-[#3B3E48] rounded-2xl shadow-card">
           {[
             { id: 'shipments', label: 'Shipments & Reports' },
+            { id: 'sla', label: 'SLA & Claims' },
             { id: 'rates', label: 'Shipping Rates' },
             { id: 'users', label: 'Users & Staff' },
             { id: 'audit', label: 'Audit Trail' },
@@ -752,6 +818,157 @@ export default function AdminConsolePage() {
               ))}
             </tbody>
           </table>
+        </div>
+      )}
+      {/* TAB 5: SLA & CLAIMS */}
+      {tab === 'sla' && (
+        <div className="space-y-6">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <div className="bg-white dark:bg-[#3B3E48] rounded-2xl p-5 shadow-card">
+              <p className="text-xs text-[#8C8092] dark:text-[#B8BAC6]">On Time</p>
+              <p className="font-display text-2xl font-bold text-[#15803D] dark:text-[#4ADE80] mt-1 tabular-nums">
+                {sla.summary.onTime}
+              </p>
+            </div>
+            <div className="bg-white dark:bg-[#3B3E48] rounded-2xl p-5 shadow-card">
+              <p className="text-xs text-[#8C8092] dark:text-[#B8BAC6]">At Risk</p>
+              <p className="font-display text-2xl font-bold text-[#B45309] dark:text-[#FCD34D] mt-1 tabular-nums">
+                {sla.summary.atRisk}
+              </p>
+            </div>
+            <div className="bg-white dark:bg-[#3B3E48] rounded-2xl p-5 shadow-card">
+              <p className="text-xs text-[#8C8092] dark:text-[#B8BAC6]">Delayed</p>
+              <p className="font-display text-2xl font-bold text-[#B91C1C] dark:text-[#FCA5A5] mt-1 tabular-nums">
+                {sla.summary.delayed}
+              </p>
+            </div>
+            <div className="bg-white dark:bg-[#3B3E48] rounded-2xl p-5 shadow-card">
+              <p className="text-xs text-[#8C8092] dark:text-[#B8BAC6]">Open Claims</p>
+              <p className="font-display text-2xl font-bold text-[#C02669] dark:text-[#F472B6] mt-1 tabular-nums">
+                {claims.filter((c) => c.status !== 'Resolved' && c.status !== 'Rejected').length}
+              </p>
+            </div>
+          </div>
+
+          <section className="bg-white dark:bg-[#3B3E48] rounded-3xl p-6 shadow-card">
+            <h2 className="font-display text-lg font-bold text-[#1C1520] dark:text-[#F5F2F7] mb-3">
+              Corridor Avg Transit Hours &amp; Delayed Shipments
+            </h2>
+            {sla.corridors.length === 0 ? (
+              <p className="text-sm text-[#5C5162] dark:text-[#D8D6E0]">No corridor metrics available.</p>
+            ) : (
+              <div className="h-64 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={sla.corridors}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.22)" />
+                    <XAxis dataKey="corridor" tick={{ fontSize: 11, fill: '#94A3B8' }} />
+                    <YAxis tick={{ fontSize: 11, fill: '#94A3B8' }} />
+                    <Tooltip
+                      contentStyle={{
+                        borderRadius: 12,
+                        border: 'none',
+                        backgroundColor: '#2E3038',
+                        color: '#F5F2F7',
+                        fontSize: 12,
+                      }}
+                    />
+                    <Bar dataKey="avgHours" name="Avg Transit (hrs)" fill="#3B82F6" radius={[8, 8, 0, 0]} />
+                    <Bar dataKey="delayed" name="Delayed Count" fill="#C02669" radius={[8, 8, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            )}
+          </section>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+            <section className="bg-white dark:bg-[#3B3E48] rounded-3xl p-6 shadow-card space-y-4">
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="w-5 h-5 text-[#B45309] dark:text-[#FCD34D]" aria-hidden="true" />
+                <h2 className="font-display text-lg font-bold text-[#1C1520] dark:text-[#F5F2F7]">
+                  SLA Delay Alerts
+                </h2>
+              </div>
+              {sla.alerts.length === 0 ? (
+                <p className="text-sm text-[#15803D] dark:text-[#4ADE80]">
+                  All active consignments are operating inside SLA targets.
+                </p>
+              ) : (
+                <ul className="divide-y divide-black/5 dark:divide-white/10 text-xs">
+                  {sla.alerts.map((al) => (
+                    <li key={al.trackingId} className="py-3 flex items-center justify-between gap-3">
+                      <div>
+                        <p className="font-mono-tabular font-bold text-[#1C1520] dark:text-[#F5F2F7]">
+                          {al.trackingId}
+                        </p>
+                        <p className="text-[#5C5162] dark:text-[#D8D6E0]">
+                          {al.route} · {al.serviceType}
+                        </p>
+                      </div>
+                      <span
+                        className={`font-mono-tabular font-semibold px-2.5 py-1 rounded-lg ${
+                          al.state === 'Delayed'
+                            ? 'bg-[#FEF2F2] dark:bg-[#593036] text-[#B91C1C] dark:text-[#FCA5A5]'
+                            : 'bg-[#FFFBEB] dark:bg-[#51442B] text-[#B45309] dark:text-[#FCD34D]'
+                        }`}
+                      >
+                        {al.state} ({al.hoursDelta >= 0 ? `${al.hoursDelta}h left` : `${Math.abs(al.hoursDelta)}h overdue`})
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+
+            <section className="bg-white dark:bg-[#3B3E48] rounded-3xl p-6 shadow-card space-y-4">
+              <h2 className="font-display text-lg font-bold text-[#1C1520] dark:text-[#F5F2F7]">
+                Claims Resolution Queue
+              </h2>
+              {claims.length === 0 ? (
+                <p className="text-sm text-[#5C5162] dark:text-[#D8D6E0]">No claims submitted.</p>
+              ) : (
+                <div className="space-y-4">
+                  {claims.map((c) => (
+                    <div key={c._id} className="rounded-2xl bg-[#FAF8FA] dark:bg-[#363943] p-4 space-y-2.5 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono-tabular font-bold text-[#C02669] dark:text-[#F472B6]">
+                          {c.trackingId} · {c.type}
+                        </span>
+                        <span className="font-semibold text-[#1C1520] dark:text-[#F5F2F7]">
+                          {c.status} · ₹{c.claimAmount ?? c.claimedAmount ?? 0}
+                        </span>
+                      </div>
+                      <p className="text-[#5C5162] dark:text-[#D8D6E0]">{c.description}</p>
+                      <input
+                        type="text"
+                        value={claimNotes[c._id] ?? c.resolutionNote ?? ''}
+                        onChange={(e) => setClaimNotes({ ...claimNotes, [c._id]: e.target.value })}
+                        placeholder="Add resolution note..."
+                        className="w-full bg-white dark:bg-[#474B57] rounded-xl px-3 py-2 text-xs text-[#1C1520] dark:text-[#F5F2F7] outline-none"
+                      />
+                      <div className="flex flex-wrap gap-2">
+                        {['Under Review', 'Resolved', 'Rejected'].map((st) => (
+                          <button
+                            key={st}
+                            type="button"
+                            onClick={() => handleResolveClaim(c, st)}
+                            className={`px-3 py-1.5 rounded-lg font-semibold cursor-pointer ${
+                              st === 'Resolved'
+                                ? 'bg-[#15803D] text-white'
+                                : st === 'Rejected'
+                                  ? 'bg-[#B91C1C] text-white'
+                                  : 'bg-white dark:bg-[#474B57] text-[#1C1520] dark:text-[#F5F2F7]'
+                            }`}
+                          >
+                            {st}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          </div>
         </div>
       )}
     </main>

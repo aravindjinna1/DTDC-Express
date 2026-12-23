@@ -2,12 +2,15 @@ import bcrypt from 'bcryptjs';
 import {
   Address,
   AdminAuditLog,
+  Claim,
   Notification,
   RateRule,
+  RecurringPickup,
   Shipment,
   ShipmentAssignment,
   TrackingEvent,
   User,
+  WalletTransaction,
 } from '../models/index.js';
 import {
   calculateShippingQuote,
@@ -15,6 +18,130 @@ import {
   determineShippingZone,
   PICKUP_SLOTS,
 } from '../shared/shippingRules.js';
+import {
+  buildRouteWaypoints,
+  calculateCarbonEstimate,
+  computeSlaDueAt,
+} from '../shared/logisticsIntelligence.js';
+
+async function ensureExtendedFeaturesData(aravindUser) {
+  if (!aravindUser) return;
+
+  // Backfill carbonKg, handoverOtp, slaDueAt, and customs metadata on existing shipments
+  const shipments = await Shipment.find({});
+  for (let i = 0; i < shipments.length; i++) {
+    const s = shipments[i];
+    let dirty = false;
+    if (!s.handoverOtp) {
+      s.handoverOtp = String(1000 + ((i * 1731 + 4829) % 9000));
+      dirty = true;
+    }
+    if (!s.carbonKg || s.carbonKg <= 0) {
+      const route = buildRouteWaypoints(s.pickupAddress, s.deliveryAddress, s.serviceType);
+      s.carbonKg = calculateCarbonEstimate({
+        distanceKm: route.totalDistanceKm,
+        weightKg: s.weightKg,
+        serviceType: s.serviceType,
+      }).kgCo2;
+      dirty = true;
+    }
+    if (!s.slaDueAt) {
+      s.slaDueAt = computeSlaDueAt(s.createdAt, s.serviceType);
+      dirty = true;
+    }
+    if (s.zone === 'International' && !s.customsData?.invoiceNumber) {
+      s.customsData = {
+        hsCode: s.parcelType === 'Electronics' ? '8517.13' : '6109.10',
+        invoiceNumber: `INV-${s.trackingId.slice(-6)}`,
+        contentsDescription: `${s.parcelType} commercial parcel shipment`,
+        countryOfOrigin: 'India',
+        exportReason: 'Commercial Sample',
+        checklistConfirmed: true,
+      };
+      dirty = true;
+    }
+    if (dirty) {
+      await s.save();
+    }
+  }
+
+  // Ensure demo customer wallet has initial balance & ledger entries
+  const txCount = await WalletTransaction.countDocuments({ userId: aravindUser._id });
+  if (txCount === 0) {
+    await User.findByIdAndUpdate(aravindUser._id, { $set: { walletBalance: 4250 } });
+    await WalletTransaction.create([
+      {
+        userId: aravindUser._id,
+        type: 'credit',
+        amount: 5000,
+        balanceAfter: 5000,
+        description: 'Prepaid shipping wallet top-up',
+        referenceId: 'WLT-INIT-01',
+      },
+      {
+        userId: aravindUser._id,
+        type: 'debit',
+        amount: 750,
+        balanceAfter: 4250,
+        description: 'Express corridor dispatch settlement',
+        referenceId: shipments[0]?.trackingId || 'DTDC90482174K',
+      },
+    ]);
+  }
+
+  // Ensure at least one recurring pickup schedule exists
+  const recCount = await RecurringPickup.countDocuments({ userId: aravindUser._id });
+  if (recCount === 0) {
+    const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+    await RecurringPickup.create({
+      userId: aravindUser._id,
+      label: 'Weekly Studio Stock Dispatch',
+      pickupAddress: {
+        contactName: 'Aravind Jinna',
+        phone: '+91 98450 21490',
+        line1: '42, 100 Feet Road, Indiranagar',
+        line2: 'Near Metro Station',
+        city: 'Bengaluru',
+        state: 'Karnataka',
+        postalCode: '560038',
+        country: 'India',
+      },
+      deliveryAddress: {
+        contactName: 'Ananya Deshmukh',
+        phone: '+91 98201 77412',
+        line1: '18, Hill Road, Bandra West',
+        line2: 'Suite 4B',
+        city: 'Mumbai',
+        state: 'Maharashtra',
+        postalCode: '400050',
+        country: 'India',
+      },
+      parcelType: 'Apparel',
+      serviceType: 'Express',
+      weightKg: 3.5,
+      dimensions: { lengthCm: 34, widthCm: 24, heightCm: 18 },
+      frequency: 'weekly',
+      pickupSlot: 'Morning (09:00 - 12:00)',
+      nextRunDate: tomorrow,
+      isActive: true,
+    });
+  }
+
+  // Ensure one sample delay inquiry claim exists for admin queue visibility
+  const claimCount = await Claim.countDocuments({});
+  if (claimCount === 0 && shipments.length > 0) {
+    const target = shipments.find((s) => s.currentStatus === 'In Transit') || shipments[0];
+    await Claim.create({
+      shipmentId: target._id,
+      trackingId: target.trackingId,
+      userId: aravindUser._id,
+      type: 'delay',
+      description: 'Requesting priority line-haul check for weekend event delivery.',
+      claimAmount: 0,
+      status: 'Under Review',
+    });
+  }
+}
 
 async function ensureInternationalRatesAndSamples(aravindUser, priyaUser) {
   for (const rule of DEFAULT_RATE_RULES) {
@@ -271,6 +398,7 @@ export async function seedInitialData() {
         }
       }
     }
+    await ensureExtendedFeaturesData(aravindUser);
     return;
   }
 
@@ -803,4 +931,5 @@ export async function seedInitialData() {
   });
 
   await ensureInternationalRatesAndSamples(aravind, priyaStaff);
+  await ensureExtendedFeaturesData(aravind);
 }

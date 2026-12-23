@@ -2,6 +2,7 @@ import bcrypt from 'bcryptjs';
 import mongoose from 'mongoose';
 import {
   AdminAuditLog,
+  Claim,
   RateRule,
   Shipment,
   ShipmentAssignment,
@@ -10,6 +11,7 @@ import {
 } from '../models/index.js';
 import { safeText } from '../middleware/auth.js';
 import { SERVICE_TYPES, SHIPMENT_STATUSES, ZONES } from '../shared/shippingRules.js';
+import { evaluateSlaStatus } from '../shared/logisticsIntelligence.js';
 
 export async function listShipments(req, res, next) {
   try {
@@ -348,6 +350,74 @@ export async function listAuditLogs(_req, res, next) {
       .limit(50)
       .lean();
     res.json({ logs });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getSlaAnalytics(_req, res, next) {
+  try {
+    const [shipments, openClaims] = await Promise.all([
+      Shipment.find({ currentStatus: { $ne: 'Cancelled' } })
+        .select('trackingId serviceType zone currentStatus createdAt updatedAt slaDueAt pickupAddress.city deliveryAddress.city estimatedCharge')
+        .sort({ createdAt: -1 })
+        .lean(),
+      Claim.countDocuments({ status: { $in: ['Open', 'Under Review'] } }),
+    ]);
+
+    const now = new Date();
+    const counts = { onTime: 0, atRisk: 0, delayed: 0, completed: 0 };
+    const corridorMap = new Map();
+    const alerts = [];
+
+    for (const s of shipments) {
+      const sla = evaluateSlaStatus(s, now);
+      if (sla.status === 'Completed') counts.completed += 1;
+      else if (sla.status === 'Delayed') counts.delayed += 1;
+      else if (sla.status === 'At Risk') counts.atRisk += 1;
+      else counts.onTime += 1;
+
+      if (sla.status === 'Delayed' || sla.status === 'At Risk') {
+        alerts.push({
+          _id: s._id,
+          trackingId: s.trackingId,
+          route: `${s.pickupAddress?.city || ''} → ${s.deliveryAddress?.city || ''}`,
+          serviceType: s.serviceType,
+          currentStatus: s.currentStatus,
+          slaStatus: sla.status,
+          hoursRemaining: sla.hoursRemaining,
+        });
+      }
+
+      const corridor = `${s.pickupAddress?.city || 'Origin'} → ${s.deliveryAddress?.city || 'Dest'}`;
+      const ageHours = Math.max(
+        4,
+        Math.round((new Date(s.currentStatus === 'Delivered' ? s.updatedAt : now).getTime() - new Date(s.createdAt).getTime()) / 3600000)
+      );
+      const entry = corridorMap.get(corridor) || { corridor, totalHours: 0, count: 0, delayed: 0 };
+      entry.totalHours += ageHours;
+      entry.count += 1;
+      if (sla.status === 'Delayed') entry.delayed += 1;
+      corridorMap.set(corridor, entry);
+    }
+
+    const corridors = Array.from(corridorMap.values())
+      .map((c) => ({
+        corridor: c.corridor,
+        avgTransitHours: Math.round(c.totalHours / c.count),
+        shipmentCount: c.count,
+        delayedCount: c.delayed,
+      }))
+      .sort((a, b) => b.avgTransitHours - a.avgTransitHours)
+      .slice(0, 8);
+
+    res.json({
+      counts,
+      openClaims,
+      totalActive: counts.onTime + counts.atRisk + counts.delayed,
+      alerts: alerts.sort((a, b) => a.hoursRemaining - b.hoursRemaining).slice(0, 15),
+      corridors,
+    });
   } catch (err) {
     next(err);
   }
