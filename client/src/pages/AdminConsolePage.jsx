@@ -489,7 +489,7 @@ export default function AdminConsolePage() {
                   </div>
                   <div>
                     <label htmlFor="cor-staff" className="block text-xs font-medium text-[#5C5162] dark:text-[#D8D6E0] mb-1">
-                      Reassign Staff
+                      Assign / Reassign Captain (Staff)
                     </label>
                     <select
                       id="cor-staff"
@@ -497,10 +497,14 @@ export default function AdminConsolePage() {
                       onChange={(e) => setEditStaffId(e.target.value)}
                       className="w-full bg-[#F7F3F6] dark:bg-[#474B57] rounded-xl px-3.5 py-2.5 text-sm text-[#1C1520] dark:text-[#F5F2F7] outline-none"
                     >
-                      <option value="">Keep current assignment</option>
+                      <option value="">
+                        {editingShipment.assignedStaff
+                          ? `Keep current (${editingShipment.assignedStaff.name})`
+                          : 'Unassigned — select a captain'}
+                      </option>
                       {staffUsers.map((st) => (
                         <option key={st._id} value={st._id}>
-                          {st.name}
+                          {st.name} ({st.activeAssignedCount ?? st.assignedCount ?? 0} active)
                         </option>
                       ))}
                     </select>
@@ -601,6 +605,7 @@ export default function AdminConsolePage() {
                   <th className="py-4 px-6">Tracking ID</th>
                   <th className="py-4 px-4">Customer</th>
                   <th className="py-4 px-4">Route</th>
+                  <th className="py-4 px-4">Assigned Captain</th>
                   <th className="py-4 px-4">Status</th>
                   <th className="py-4 px-4 text-right">Charge</th>
                   <th className="py-4 px-6 text-right">Manage</th>
@@ -618,6 +623,15 @@ export default function AdminConsolePage() {
                     <td className="py-4 px-4 text-[#1C1520] dark:text-[#F5F2F7]">
                       {s.pickupAddress.city} &rarr; {s.deliveryAddress.city}
                     </td>
+                    <td className="py-4 px-4 text-[#5C5162] dark:text-[#D8D6E0]">
+                      {s.assignedStaff?.name ? (
+                        <span className="font-medium text-[#1C1520] dark:text-[#F5F2F7]">
+                          {s.assignedStaff.name}
+                        </span>
+                      ) : (
+                        <span className="text-[#8C8092] dark:text-[#B8BAC6]">Unassigned</span>
+                      )}
+                    </td>
                     <td className="py-4 px-4">
                       <StatusText status={s.currentStatus} />
                     </td>
@@ -630,6 +644,7 @@ export default function AdminConsolePage() {
                         onClick={() => {
                           setEditingShipment(s);
                           setEditStatus(s.currentStatus);
+                          setEditStaffId(s.assignedStaff?._id || '');
                           setEditReason('');
                           setEditOtp('');
                           setEditError('');
@@ -872,12 +887,21 @@ export default function AdminConsolePage() {
           </div>
 
           <div className="lg:col-span-8 bg-white dark:bg-[#3B3E48] rounded-3xl shadow-card overflow-x-auto">
+            <div className="px-6 py-4 border-b border-black/5 dark:border-white/10 flex flex-wrap items-center justify-between gap-2">
+              <p className="text-sm font-semibold text-[#1C1520] dark:text-[#F5F2F7]">
+                Staff Roster &amp; Accounts
+              </p>
+              <p className="text-xs text-[#5C5162] dark:text-[#D8D6E0]">
+                {staffUsers.length} active staff in round-robin rotation
+              </p>
+            </div>
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="bg-[#FAF8FA] dark:bg-[#363943] text-xs font-semibold text-[#5C5162] dark:text-[#D8D6E0]">
                   <th className="py-4 px-6">Name</th>
                   <th className="py-4 px-4">Email</th>
                   <th className="py-4 px-4">Role</th>
+                  <th className="py-4 px-4 text-right">Assigned</th>
                   <th className="py-4 px-6 text-right">Access</th>
                 </tr>
               </thead>
@@ -887,6 +911,9 @@ export default function AdminConsolePage() {
                     <td className="py-3.5 px-6 font-medium text-[#1C1520] dark:text-[#F5F2F7]">{u.name}</td>
                     <td className="py-3.5 px-4 text-[#5C5162] dark:text-[#D8D6E0]">{u.email}</td>
                     <td className="py-3.5 px-4 capitalize text-[#1C1520] dark:text-[#F5F2F7]">{u.role}</td>
+                    <td className="py-3.5 px-4 text-right font-mono-tabular text-[#5C5162] dark:text-[#D8D6E0]">
+                      {u.role === 'staff' ? `${u.assignedCount ?? 0}` : '—'}
+                    </td>
                     <td className="py-3.5 px-6 text-right">
                       <button
                         type="button"

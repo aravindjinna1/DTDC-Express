@@ -6,7 +6,6 @@ import {
   RateRule,
   RecurringPickup,
   Shipment,
-  ShipmentAssignment,
   TrackingEvent,
   User,
   WalletTransaction,
@@ -31,6 +30,7 @@ import {
   recommendOptimalBox,
 } from '../shared/logisticsIntelligence.js';
 import { createShipmentNotification } from '../services/notificationService.js';
+import { assignNextStaffRoundRobin } from '../services/assignmentService.js';
 import { broadcastEvent } from '../services/realtimeService.js';
 import { MCP_TOOLS } from '../services/mcpService.js';
 
@@ -296,15 +296,7 @@ export async function runRecurringPickupNow(req, res, next) {
       eventAt: new Date(),
     });
 
-    const staffMember = await User.findOne({ role: 'staff', isActive: true }).sort({ createdAt: 1 }).lean();
-    if (staffMember) {
-      await ShipmentAssignment.create({
-        shipmentId: shipment._id,
-        staffId: staffMember._id,
-        assignedAt: new Date(),
-        assignmentStatus: 'Assigned',
-      });
-    }
+    await assignNextStaffRoundRobin(shipment._id, 'Assigned');
 
     schedule.lastRunAt = new Date();
     schedule.runCount = (schedule.runCount || 0) + 1;

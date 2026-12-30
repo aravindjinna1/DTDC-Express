@@ -65,6 +65,29 @@ export async function listShipments(req, res, next) {
         .lean(),
     ]);
 
+    const shipmentIds = shipments.map((s) => s._id);
+    const assignments = shipmentIds.length
+      ? await ShipmentAssignment.find({ shipmentId: { $in: shipmentIds } })
+          .populate('staffId', 'name email isActive')
+          .lean()
+      : [];
+    const assignmentByShipment = new Map();
+    for (const a of assignments) {
+      assignmentByShipment.set(String(a.shipmentId), a);
+    }
+
+    const enrichedShipments = shipments.map((s) => {
+      const assignment = assignmentByShipment.get(String(s._id));
+      const staff = assignment?.staffId && typeof assignment.staffId === 'object' ? assignment.staffId : null;
+      return {
+        ...s,
+        assignedStaff: staff
+          ? { _id: staff._id, name: staff.name, email: staff.email, isActive: staff.isActive }
+          : null,
+        assignmentStatus: assignment?.assignmentStatus || null,
+      };
+    });
+
     const statusCounts = {};
     for (const s of SHIPMENT_STATUSES) statusCounts[s] = 0;
     let totalRevenue = 0;
@@ -74,7 +97,7 @@ export async function listShipments(req, res, next) {
     }
 
     res.json({
-      shipments,
+      shipments: enrichedShipments,
       stats: {
         totalShipments: allMatchingForStats.length,
         totalRevenue,
@@ -246,9 +269,24 @@ export async function overrideShipment(req, res, next) {
       reason,
     });
 
+    const latestAssignment = await ShipmentAssignment.findOne({ shipmentId: shipment._id })
+      .populate('staffId', 'name email isActive')
+      .lean();
+    const assignedStaff =
+      latestAssignment?.staffId && typeof latestAssignment.staffId === 'object'
+        ? {
+            _id: latestAssignment.staffId._id,
+            name: latestAssignment.staffId.name,
+            email: latestAssignment.staffId.email,
+            isActive: latestAssignment.staffId.isActive,
+          }
+        : null;
+
     const safeShipment = shipment.toObject();
     delete safeShipment.pickupOtp;
     delete safeShipment.handoverOtp;
+    safeShipment.assignedStaff = assignedStaff;
+    safeShipment.assignmentStatus = latestAssignment?.assignmentStatus || null;
     res.json({ shipment: safeShipment });
   } catch (err) {
     next(err);
@@ -368,8 +406,32 @@ export async function updateRate(req, res, next) {
 
 export async function listUsers(_req, res, next) {
   try {
-    const users = await User.find().select('-passwordHash').sort({ createdAt: -1 }).lean();
-    res.json({ users });
+    const [users, counts] = await Promise.all([
+      User.find().select('-passwordHash').sort({ createdAt: 1, email: 1 }).lean(),
+      ShipmentAssignment.aggregate([
+        {
+          $group: {
+            _id: '$staffId',
+            total: { $sum: 1 },
+            active: {
+              $sum: {
+                $cond: [{ $ne: ['$assignmentStatus', 'Completed'] }, 1, 0],
+              },
+            },
+          },
+        },
+      ]),
+    ]);
+    const countMap = new Map(counts.map((c) => [String(c._id), c]));
+    const enrichedUsers = users.map((u) => {
+      const c = countMap.get(String(u._id));
+      return {
+        ...u,
+        assignedCount: c ? c.total : 0,
+        activeAssignedCount: c ? c.active : 0,
+      };
+    });
+    res.json({ users: enrichedUsers });
   } catch (err) {
     next(err);
   }

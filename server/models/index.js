@@ -278,6 +278,14 @@ const apiKeySchema = new mongoose.Schema(
   { timestamps: { createdAt: true, updatedAt: false } }
 );
 
+const systemCounterSchema = new mongoose.Schema(
+  {
+    key: { type: String, required: true, unique: true, trim: true },
+    seq: { type: Number, default: 0, min: 0 },
+  },
+  { timestamps: { createdAt: false, updatedAt: true } }
+);
+
 export const User = mongoose.models.User || mongoose.model('User', userSchema);
 export const Address = mongoose.models.Address || mongoose.model('Address', addressSchema);
 export const Shipment = mongoose.models.Shipment || mongoose.model('Shipment', shipmentSchema);
@@ -300,3 +308,5 @@ export const WebhookSubscription =
   mongoose.models.WebhookSubscription ||
   mongoose.model('WebhookSubscription', webhookSubscriptionSchema);
 export const ApiKey = mongoose.models.ApiKey || mongoose.model('ApiKey', apiKeySchema);
+export const SystemCounter =
+  mongoose.models.SystemCounter || mongoose.model('SystemCounter', systemCounterSchema);

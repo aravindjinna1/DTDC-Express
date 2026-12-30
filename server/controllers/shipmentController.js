@@ -9,6 +9,7 @@ import {
 } from '../models/index.js';
 import { safeText } from '../middleware/auth.js';
 import { createShipmentNotification } from '../services/notificationService.js';
+import { assignNextStaffRoundRobin } from '../services/assignmentService.js';
 import { broadcastEvent } from '../services/realtimeService.js';
 import { dispatchWebhooks } from '../services/webhookService.js';
 import {
@@ -326,15 +327,7 @@ export async function createShipment(req, res, next) {
       eventAt: new Date(),
     });
 
-    const staffMember = await User.findOne({ role: 'staff', isActive: true }).sort({ createdAt: 1 }).lean();
-    if (staffMember) {
-      await ShipmentAssignment.create({
-        shipmentId: shipment._id,
-        staffId: staffMember._id,
-        assignedAt: new Date(),
-        assignmentStatus: 'Assigned',
-      });
-    }
+    const assignedStaff = await assignNextStaffRoundRobin(shipment._id, 'Assigned');
 
     await createShipmentNotification({
       userId: req.user._id,
@@ -346,7 +339,13 @@ export async function createShipment(req, res, next) {
 
     broadcastEvent('shipment_updated', { trackingId: shipment.trackingId, status: 'Booked' });
     dispatchWebhooks('shipment.booked', { trackingId: shipment.trackingId, zone, serviceType, totalCharge: totalWithInsurance }, req.user._id);
-    res.status(201).json({ shipment, events: [initialEvent] });
+    res.status(201).json({
+      shipment,
+      events: [initialEvent],
+      assignedStaff: assignedStaff
+        ? { _id: assignedStaff._id, name: assignedStaff.name, email: assignedStaff.email }
+        : null,
+    });
   } catch (err) {
     next(err);
   }
@@ -366,7 +365,6 @@ export async function createBulkShipments(req, res, next) {
       return res.status(400).json({ error: 'No valid parcel rows found in CSV payload.' });
     }
 
-    const staffMember = await User.findOne({ role: 'staff', isActive: true }).sort({ createdAt: 1 }).lean();
     const createdShipments = [];
 
     for (const row of parsed.validRows) {
@@ -414,14 +412,7 @@ export async function createBulkShipments(req, res, next) {
         eventAt: new Date(),
       });
 
-      if (staffMember) {
-        await ShipmentAssignment.create({
-          shipmentId: shipment._id,
-          staffId: staffMember._id,
-          assignedAt: new Date(),
-          assignmentStatus: 'Assigned',
-        });
-      }
+      await assignNextStaffRoundRobin(shipment._id, 'Assigned');
 
       createdShipments.push(shipment);
     }

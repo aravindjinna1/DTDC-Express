@@ -7,7 +7,6 @@ import {
   RateRule,
   RecurringPickup,
   Shipment,
-  ShipmentAssignment,
   TrackingEvent,
   User,
   WalletTransaction,
@@ -23,6 +22,40 @@ import {
   calculateCarbonEstimate,
   computeSlaDueAt,
 } from '../shared/logisticsIntelligence.js';
+import { assignNextStaffRoundRobin } from '../services/assignmentService.js';
+
+const ADDITIONAL_STAFF_ROSTER = [
+  { name: 'Sneha Patel', email: 'sneha.ops@dtdc.demo', phone: '+91 99002 10001' },
+  { name: 'Harish Reddy', email: 'harish.ops@dtdc.demo', phone: '+91 99002 10002' },
+  { name: 'Divya Iyer', email: 'divya.ops@dtdc.demo', phone: '+91 99002 10003' },
+  { name: 'Arjun Verma', email: 'arjun.ops@dtdc.demo', phone: '+91 99002 10004' },
+  { name: 'Kavya Pillai', email: 'kavya.ops@dtdc.demo', phone: '+91 99002 10005' },
+  { name: 'Siddharth Gupta', email: 'siddharth.ops@dtdc.demo', phone: '+91 99002 10006' },
+  { name: 'Neha Joshi', email: 'neha.ops@dtdc.demo', phone: '+91 99002 10007' },
+  { name: 'Manoj Kumar', email: 'manoj.ops@dtdc.demo', phone: '+91 99002 10008' },
+  { name: 'Pooja Deshpande', email: 'pooja.ops@dtdc.demo', phone: '+91 99002 10009' },
+  { name: 'Varun Shetty', email: 'varun.ops@dtdc.demo', phone: '+91 99002 10010' },
+];
+
+async function ensureSeededStaffRoster(staffHash) {
+  const hash = staffHash || (await bcrypt.hash('Staff@123', 10));
+  const baseTime = new Date('2026-01-01T09:00:00.000Z').getTime();
+  for (let i = 0; i < ADDITIONAL_STAFF_ROSTER.length; i++) {
+    const member = ADDITIONAL_STAFF_ROSTER[i];
+    const exists = await User.exists({ email: member.email });
+    if (!exists) {
+      await User.create({
+        name: member.name,
+        email: member.email,
+        passwordHash: hash,
+        phone: member.phone,
+        role: 'staff',
+        isActive: true,
+        createdAt: new Date(baseTime + (i + 3) * 60000),
+      });
+    }
+  }
+}
 
 async function ensureExtendedFeaturesData(aravindUser) {
   if (!aravindUser) return;
@@ -337,20 +370,14 @@ async function ensureInternationalRatesAndSamples(aravindUser, priyaUser) {
         eventAt: ev.eventAt,
       }))
     );
-    if (priyaUser) {
-      await ShipmentAssignment.create({
-        shipmentId: shipment._id,
-        staffId: priyaUser._id,
-        assignedAt: def.createdAt,
-        assignmentStatus: 'In Progress',
-      });
-    }
+    await assignNextStaffRoundRobin(shipment._id, 'In Progress', def.createdAt);
   }
 }
 
 export async function seedInitialData() {
   const existingUsers = await User.countDocuments();
   if (existingUsers > 0) {
+    await ensureSeededStaffRoster();
     const aravindUser = await User.findOne({ email: 'aravind@customer.demo' }).lean();
     const priyaUser = await User.findOne({ email: 'priya.ops@dtdc.demo' }).lean();
     await ensureInternationalRatesAndSamples(aravindUser, priyaUser);
@@ -430,6 +457,7 @@ export async function seedInitialData() {
     bcrypt.hash('Admin@123', 10),
   ]);
 
+  const seedBaseTime = new Date('2026-01-01T09:00:00.000Z').getTime();
   const [aravind, meera, priyaStaff, karthikStaff, rajeshAdmin] = await User.create([
     {
       name: 'Aravind Jinna',
@@ -438,6 +466,7 @@ export async function seedInitialData() {
       phone: '+91 98450 21490',
       role: 'customer',
       isActive: true,
+      createdAt: new Date(seedBaseTime - 120000),
     },
     {
       name: 'Meera Krishnan',
@@ -446,6 +475,7 @@ export async function seedInitialData() {
       phone: '+91 98201 44312',
       role: 'customer',
       isActive: true,
+      createdAt: new Date(seedBaseTime - 60000),
     },
     {
       name: 'Priya Nair',
@@ -454,6 +484,7 @@ export async function seedInitialData() {
       phone: '+91 99001 77420',
       role: 'staff',
       isActive: true,
+      createdAt: new Date(seedBaseTime + 60000),
     },
     {
       name: 'Karthik Rao',
@@ -462,6 +493,7 @@ export async function seedInitialData() {
       phone: '+91 99001 88105',
       role: 'staff',
       isActive: true,
+      createdAt: new Date(seedBaseTime + 120000),
     },
     {
       name: 'Rajesh Menon',
@@ -470,8 +502,11 @@ export async function seedInitialData() {
       phone: '+91 98110 55001',
       role: 'admin',
       isActive: true,
+      createdAt: new Date(seedBaseTime),
     },
   ]);
+
+  await ensureSeededStaffRoster(staffHash);
 
   await Address.create([
     {
@@ -903,12 +938,11 @@ export async function seedInitialData() {
       }))
     );
 
-    await ShipmentAssignment.create({
-      shipmentId: shipment._id,
-      staffId: def.currentStatus === 'Pickup Scheduled' ? karthikStaff._id : priyaStaff._id,
-      assignedAt: def.createdAt,
-      assignmentStatus: def.currentStatus === 'Delivered' ? 'Completed' : 'In Progress',
-    });
+    await assignNextStaffRoundRobin(
+      shipment._id,
+      def.currentStatus === 'Delivered' ? 'Completed' : 'In Progress',
+      def.createdAt
+    );
   }
 
   await Notification.create([
