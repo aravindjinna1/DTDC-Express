@@ -9,12 +9,12 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { AlertTriangle, CheckCircle2, Plus, Search } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, KeyRound, Plus, Search } from 'lucide-react';
 import { api, extractErrorMessage } from '../api/client.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import StatusText from '../components/StatusText.jsx';
 import { useRealtimeStream } from '../hooks/useRealtimeStream.js';
-import { SERVICE_TYPES, SHIPMENT_STATUSES, ZONES } from '@shared/shippingRules.js';
+import { getRequiredOtpStage, SERVICE_TYPES, SHIPMENT_STATUSES, ZONES } from '@shared/shippingRules.js';
 
 export default function AdminConsolePage() {
   const { user, authReady } = useAuth();
@@ -30,6 +30,8 @@ export default function AdminConsolePage() {
   const [editReason, setEditReason] = useState('');
   const [editStatus, setEditStatus] = useState('');
   const [editStaffId, setEditStaffId] = useState('');
+  const [editOtp, setEditOtp] = useState('');
+  const [editError, setEditError] = useState('');
 
   // Rates
   const [rates, setRates] = useState([]);
@@ -139,23 +141,55 @@ export default function AdminConsolePage() {
     await loadAllAdminData();
   }
 
+  function getAdminRequiredOtpStage(shipment, nextStatus) {
+    if (!shipment || !nextStatus || nextStatus === shipment.currentStatus) return null;
+    const direct = getRequiredOtpStage(shipment.currentStatus, nextStatus);
+    if (direct) return direct;
+    const isBeforePickup =
+      shipment.currentStatus === 'Booked' || shipment.currentStatus === 'Pickup Scheduled';
+    const movesPastPickup = ['Picked Up', 'In Transit', 'Out for Delivery', 'Delivery Attempted'].includes(
+      nextStatus
+    );
+    if (isBeforePickup && movesPastPickup && !shipment.pickupVerifiedAt) {
+      return 'pickup';
+    }
+    return null;
+  }
+
   async function handleSaveCorrection(e) {
     e.preventDefault();
     if (!editingShipment) return;
     setError('');
+    setEditError('');
     setFeedback('');
+
+    const requiredStage = getAdminRequiredOtpStage(editingShipment, editStatus);
+    if (requiredStage && editOtp.trim().length !== 4) {
+      const msg =
+        requiredStage === 'pickup'
+          ? "Enter the customer's exact 4-digit Pickup OTP before moving this order to Picked Up."
+          : "Enter the customer's exact 4-digit Delivery OTP before marking this order as Delivered.";
+      setEditError(msg);
+      return;
+    }
+
     try {
       await api.patch(`/admin/shipments/${editingShipment._id}`, {
         currentStatus: editStatus,
         assignStaffId: editStaffId || undefined,
         reason: editReason,
+        ...(requiredStage ? { verificationOtp: editOtp.trim() } : {}),
       });
       setFeedback(`Audited correction applied to ${editingShipment.trackingId}.`);
       setEditingShipment(null);
       setEditReason('');
+      setEditOtp('');
+      setEditError('');
       await loadAllAdminData();
     } catch (err) {
-      setError(extractErrorMessage(err));
+      const msg = extractErrorMessage(err);
+      setEditError(msg);
+      setError(msg);
     }
   }
 
@@ -402,79 +436,163 @@ export default function AdminConsolePage() {
             </button>
           </form>
 
-          {editingShipment && (
-            <form onSubmit={handleSaveCorrection} className="bg-white dark:bg-[#3B3E48] rounded-3xl p-7 shadow-card space-y-4">
-              <h2 className="font-display text-lg font-bold text-[#1C1520] dark:text-[#F5F2F7]">
-                Audited Shipment Correction — {editingShipment.trackingId}
-              </h2>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label htmlFor="cor-status" className="block text-xs font-medium text-[#5C5162] dark:text-[#D8D6E0] mb-1">
-                    Override Status
-                  </label>
-                  <select
-                    id="cor-status"
-                    value={editStatus}
-                    onChange={(e) => setEditStatus(e.target.value)}
-                    className="w-full bg-[#F7F3F6] dark:bg-[#474B57] rounded-xl px-3.5 py-2.5 text-sm text-[#1C1520] dark:text-[#F5F2F7] outline-none"
-                  >
-                    {SHIPMENT_STATUSES.map((s) => (
-                      <option key={s} value={s}>
-                        {s}
-                      </option>
-                    ))}
-                  </select>
+          {editingShipment && (() => {
+            const requiredOtpStage = getAdminRequiredOtpStage(editingShipment, editStatus);
+            const blockedSkipToDelivery =
+              editStatus === 'Delivered' &&
+              (editingShipment.currentStatus === 'Booked' ||
+                editingShipment.currentStatus === 'Pickup Scheduled') &&
+              !editingShipment.pickupVerifiedAt;
+
+            return (
+              <form onSubmit={handleSaveCorrection} className="bg-white dark:bg-[#3B3E48] rounded-3xl p-7 shadow-card space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="font-display text-lg font-bold text-[#1C1520] dark:text-[#F5F2F7]">
+                    Audited Shipment Correction — {editingShipment.trackingId}
+                  </h2>
+                  <div className="flex items-center gap-3 text-xs">
+                    {editingShipment.pickupVerifiedAt && (
+                      <span className="inline-flex items-center gap-1 text-[#15803D] dark:text-[#4ADE80] font-medium">
+                        <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        Pickup OTP verified
+                      </span>
+                    )}
+                    {editingShipment.deliveryVerifiedAt && (
+                      <span className="inline-flex items-center gap-1 text-[#15803D] dark:text-[#4ADE80] font-medium">
+                        <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        Delivery OTP verified
+                      </span>
+                    )}
+                  </div>
                 </div>
-                <div>
-                  <label htmlFor="cor-staff" className="block text-xs font-medium text-[#5C5162] dark:text-[#D8D6E0] mb-1">
-                    Reassign Staff
-                  </label>
-                  <select
-                    id="cor-staff"
-                    value={editStaffId}
-                    onChange={(e) => setEditStaffId(e.target.value)}
-                    className="w-full bg-[#F7F3F6] dark:bg-[#474B57] rounded-xl px-3.5 py-2.5 text-sm text-[#1C1520] dark:text-[#F5F2F7] outline-none"
-                  >
-                    <option value="">Keep current assignment</option>
-                    {staffUsers.map((st) => (
-                      <option key={st._id} value={st._id}>
-                        {st.name}
-                      </option>
-                    ))}
-                  </select>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label htmlFor="cor-status" className="block text-xs font-medium text-[#5C5162] dark:text-[#D8D6E0] mb-1">
+                      Override Status
+                    </label>
+                    <select
+                      id="cor-status"
+                      value={editStatus}
+                      onChange={(e) => {
+                        setEditStatus(e.target.value);
+                        setEditOtp('');
+                        setEditError('');
+                      }}
+                      className="w-full bg-[#F7F3F6] dark:bg-[#474B57] rounded-xl px-3.5 py-2.5 text-sm text-[#1C1520] dark:text-[#F5F2F7] outline-none"
+                    >
+                      {SHIPMENT_STATUSES.map((s) => (
+                        <option key={s} value={s}>
+                          {s}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="cor-staff" className="block text-xs font-medium text-[#5C5162] dark:text-[#D8D6E0] mb-1">
+                      Reassign Staff
+                    </label>
+                    <select
+                      id="cor-staff"
+                      value={editStaffId}
+                      onChange={(e) => setEditStaffId(e.target.value)}
+                      className="w-full bg-[#F7F3F6] dark:bg-[#474B57] rounded-xl px-3.5 py-2.5 text-sm text-[#1C1520] dark:text-[#F5F2F7] outline-none"
+                    >
+                      <option value="">Keep current assignment</option>
+                      {staffUsers.map((st) => (
+                        <option key={st._id} value={st._id}>
+                          {st.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
-              </div>
-              <div>
-                <label htmlFor="cor-reason" className="block text-xs font-medium text-[#5C5162] dark:text-[#D8D6E0] mb-1">
-                  Audit Reason *
-                </label>
-                <input
-                  id="cor-reason"
-                  type="text"
-                  required
-                  value={editReason}
-                  onChange={(e) => setEditReason(e.target.value)}
-                  placeholder="Describe why this operational override is being applied"
-                  className="w-full bg-[#F7F3F6] dark:bg-[#474B57] rounded-xl px-3.5 py-2.5 text-sm text-[#1C1520] dark:text-[#F5F2F7] placeholder:text-[#8C8092] dark:placeholder:text-[#B8BAC6] outline-none"
-                />
-              </div>
-              <div className="flex items-center gap-3">
-                <button
-                  type="submit"
-                  className="px-5 py-2.5 rounded-xl bg-[#C02669] hover:bg-[#A61D59] text-white text-sm font-semibold shadow-magenta-btn cursor-pointer"
-                >
-                  Save Audited Change
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setEditingShipment(null)}
-                  className="px-4 py-2.5 text-sm font-medium text-[#5C5162] dark:text-[#D8D6E0] hover:text-[#1C1520] dark:hover:text-[#F5F2F7] cursor-pointer"
-                >
-                  Cancel
-                </button>
-              </div>
-            </form>
-          )}
+
+                {blockedSkipToDelivery && (
+                  <div
+                    role="alert"
+                    className="rounded-2xl bg-[#FEF2F2] dark:bg-[#593036] px-4 py-3 text-xs text-[#B91C1C] dark:text-[#FCA5A5]"
+                  >
+                    This order has not passed Pickup OTP verification yet. Change it to <strong>Picked Up</strong> first using the customer&apos;s 4-digit Pickup OTP.
+                  </div>
+                )}
+
+                {requiredOtpStage && !blockedSkipToDelivery && (
+                  <div className="rounded-2xl bg-[#FDF2F7] dark:bg-[#543247] p-4 space-y-2">
+                    <label
+                      htmlFor="cor-otp"
+                      className="flex items-center gap-1.5 text-xs font-semibold text-[#831843] dark:text-[#F9A8D4]"
+                    >
+                      <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>
+                        {requiredOtpStage === 'pickup'
+                          ? 'Customer Pickup Verification OTP *'
+                          : 'Customer Delivery Handover OTP *'}
+                      </span>
+                    </label>
+                    <input
+                      id="cor-otp"
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={4}
+                      required
+                      value={editOtp}
+                      onChange={(e) => {
+                        setEditOtp(e.target.value.replace(/\D/g, '').slice(0, 4));
+                        setEditError('');
+                      }}
+                      placeholder="Enter exact 4-digit OTP"
+                      className="w-full sm:w-56 bg-white dark:bg-[#3B3E48] rounded-xl px-3.5 py-2.5 text-sm font-mono-tabular tracking-[0.25em] text-[#1C1520] dark:text-[#F5F2F7] placeholder:tracking-normal placeholder:text-[#8C8092] dark:placeholder:text-[#B8BAC6] focus:ring-2 focus:ring-[#C02669]/40 outline-none"
+                    />
+                    <p className="text-[11px] text-[#5C5162] dark:text-[#D8D6E0]">
+                      Must match the live 4-digit {requiredOtpStage === 'pickup' ? 'Pickup' : 'Delivery'} OTP shown on the customer&apos;s tracking dashboard.
+                    </p>
+                  </div>
+                )}
+
+                <div>
+                  <label htmlFor="cor-reason" className="block text-xs font-medium text-[#5C5162] dark:text-[#D8D6E0] mb-1">
+                    Audit Reason *
+                  </label>
+                  <input
+                    id="cor-reason"
+                    type="text"
+                    required
+                    value={editReason}
+                    onChange={(e) => setEditReason(e.target.value)}
+                    placeholder="Describe why this operational override is being applied"
+                    className="w-full bg-[#F7F3F6] dark:bg-[#474B57] rounded-xl px-3.5 py-2.5 text-sm text-[#1C1520] dark:text-[#F5F2F7] placeholder:text-[#8C8092] dark:placeholder:text-[#B8BAC6] outline-none"
+                  />
+                </div>
+
+                {editError && (
+                  <p role="alert" className="text-xs font-medium text-[#B91C1C] dark:text-[#FCA5A5]">
+                    {editError}
+                  </p>
+                )}
+
+                <div className="flex items-center gap-3">
+                  <button
+                    type="submit"
+                    disabled={blockedSkipToDelivery}
+                    className="px-5 py-2.5 rounded-xl bg-[#C02669] hover:bg-[#A61D59] disabled:opacity-50 text-white text-sm font-semibold shadow-magenta-btn cursor-pointer"
+                  >
+                    Save Audited Change
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingShipment(null);
+                      setEditOtp('');
+                      setEditError('');
+                    }}
+                    className="px-4 py-2.5 text-sm font-medium text-[#5C5162] dark:text-[#D8D6E0] hover:text-[#1C1520] dark:hover:text-[#F5F2F7] cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            );
+          })()}
 
           <div className="bg-white dark:bg-[#3B3E48] rounded-3xl shadow-card overflow-x-auto">
             <table className="w-full text-left border-collapse">
@@ -513,6 +631,8 @@ export default function AdminConsolePage() {
                           setEditingShipment(s);
                           setEditStatus(s.currentStatus);
                           setEditReason('');
+                          setEditOtp('');
+                          setEditError('');
                         }}
                         className="text-xs font-semibold text-[#C02669] dark:text-[#F472B6] hover:underline cursor-pointer"
                       >

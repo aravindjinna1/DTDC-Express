@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import mongoose from 'mongoose';
 import {
@@ -10,10 +11,17 @@ import {
   User,
 } from '../models/index.js';
 import { safeText } from '../middleware/auth.js';
-import { SERVICE_TYPES, SHIPMENT_STATUSES, ZONES } from '../shared/shippingRules.js';
+import { getRequiredOtpStage, SERVICE_TYPES, SHIPMENT_STATUSES, ZONES } from '../shared/shippingRules.js';
 import { evaluateSlaStatus, generateHandoverOtp } from '../shared/logisticsIntelligence.js';
 import { createShipmentNotification } from '../services/notificationService.js';
 import { broadcastEvent } from '../services/realtimeService.js';
+
+function otpMatches(expected, provided) {
+  const a = String(expected || '').trim();
+  const b = String(provided || '').trim();
+  if (!a || !b || a.length !== b.length) return false;
+  return crypto.timingSafeEqual(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8'));
+}
 
 export async function listShipments(req, res, next) {
   try {
@@ -98,6 +106,82 @@ export async function overrideShipment(req, res, next) {
     let statusChangedTo = '';
     if (nextStatus && SHIPMENT_STATUSES.includes(nextStatus) && nextStatus !== shipment.currentStatus) {
       const prev = shipment.currentStatus;
+      const providedOtp = safeText(
+        req.body?.verificationOtp ||
+          req.body?.otp ||
+          req.body?.pickupOtp ||
+          req.body?.deliveryOtp ||
+          req.body?.handoverOtp,
+        16
+      );
+
+      let otpRemarkSuffix = '';
+      const isBeforePickup = prev === 'Booked' || prev === 'Pickup Scheduled';
+      const movesPastPickup = ['Picked Up', 'In Transit', 'Out for Delivery', 'Delivery Attempted'].includes(nextStatus);
+
+      if (nextStatus === 'Delivered' && isBeforePickup && !shipment.pickupVerifiedAt) {
+        return res.status(400).json({
+          error:
+            "This order has not passed Pickup OTP verification yet. Move it to Picked Up first using the customer's 4-digit Pickup OTP.",
+        });
+      }
+
+      const requiredStage =
+        getRequiredOtpStage(prev, nextStatus) ||
+        (isBeforePickup && movesPastPickup && !shipment.pickupVerifiedAt ? 'pickup' : null);
+
+      if (requiredStage === 'pickup') {
+        if (!shipment.pickupOtp) {
+          shipment.pickupOtp = generateHandoverOtp();
+          await shipment.save();
+          return res.status(400).json({
+            error:
+              "Pickup OTP is now active on the customer's tracking dashboard. Ask the customer for their exact 4-digit Pickup OTP and enter it to continue.",
+          });
+        }
+        if (!providedOtp) {
+          return res.status(400).json({
+            error:
+              "Pickup OTP is required. Enter the exact 4-digit Pickup OTP shown on the customer's tracking dashboard.",
+          });
+        }
+        if (!otpMatches(shipment.pickupOtp, providedOtp)) {
+          return res.status(400).json({
+            error:
+              "Invalid Pickup OTP. It does not match the customer's live 4-digit Pickup OTP.",
+          });
+        }
+        shipment.pickupVerifiedAt = new Date();
+        shipment.pickupVerifiedBy = req.user._id;
+        otpRemarkSuffix = ' [Pickup OTP verified]';
+        actions.push('Pickup OTP verified');
+      } else if (requiredStage === 'delivery') {
+        if (!shipment.handoverOtp) {
+          shipment.handoverOtp = generateHandoverOtp();
+          await shipment.save();
+          return res.status(400).json({
+            error:
+              "Delivery Handover OTP is now active on the customer's tracking dashboard. Ask the customer for their exact 4-digit Delivery OTP and enter it to complete delivery.",
+          });
+        }
+        if (!providedOtp) {
+          return res.status(400).json({
+            error:
+              "Delivery Handover OTP is required. Enter the exact 4-digit Delivery OTP shown on the customer's tracking dashboard.",
+          });
+        }
+        if (!otpMatches(shipment.handoverOtp, providedOtp)) {
+          return res.status(400).json({
+            error:
+              "Invalid Delivery OTP. It does not match the customer's live 4-digit Delivery OTP.",
+          });
+        }
+        shipment.deliveryVerifiedAt = new Date();
+        shipment.deliveryVerifiedBy = req.user._id;
+        otpRemarkSuffix = ' [Delivery OTP verified]';
+        actions.push('Delivery OTP verified');
+      }
+
       shipment.currentStatus = nextStatus;
       statusChangedTo = nextStatus;
       if (nextStatus === 'Out for Delivery' && !shipment.handoverOtp) {
@@ -110,7 +194,7 @@ export async function overrideShipment(req, res, next) {
         status: nextStatus,
         location: safeText(req.body?.location, 120) || 'Operations Control Desk',
         hubCode: 'ADM-OPS',
-        remarks: `Admin override: ${reason}`,
+        remarks: `Admin override: ${reason}${otpRemarkSuffix}`,
         updatedBy: req.user._id,
         eventAt: new Date(),
       });
