@@ -19,6 +19,7 @@ import notificationRoutes from './routes/notificationRoutes.js';
 import mcpRoutes from './routes/mcpRoutes.js';
 import realtimeRoutes from './routes/realtimeRoutes.js';
 import featureRoutes from './routes/featureRoutes.js';
+import geoRoutes from './routes/geoRoutes.js';
 
 async function startServer() {
   await connectDatabase();
@@ -82,6 +83,7 @@ async function startServer() {
   app.use('/api/mcp', trackingLimiter, mcpRoutes);
   app.use('/api/realtime', realtimeRoutes);
   app.use('/api/features', featureRoutes);
+  app.use('/api/geo', geoRoutes);
 
   app.use('/api/*', (_req, res) => {
     res.status(404).json({ error: 'API endpoint not found.' });

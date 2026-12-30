@@ -1,0 +1,566 @@
+﻿ChitChat
+Real-Time Messaging & Calling Application (MERN Stack)
+Project Description
+ChitChat is a MERN Stack web application for private and group messaging with voice and video calls. It combines instant text delivery, file and voice-message sharing, typing and presence indicators, read receipts, 24-hour status updates and browser-to-browser calling in a single, centralized system.
+ChitChat aims to keep a team’s discussion, shared files and call history together, so that members do not have to switch between separate tools and can return to any conversation later.
+Scenario / Problem Statement
+A student project team needs to discuss changes, exchange files and resolve urgent questions. When messages, documents and calls live in separate applications, information gets scattered: a member who missed a call struggles to find the file and the discussion that led to a decision, and nobody is sure whether an important message was seen.
+ChitChat addresses this by giving every member one place to chat, share and call. Messages, attachments and call records stay inside the conversation they belong to, and delivery and read indicators show the progress of each message.
+Real-Time Solution
+ChitChat uses Socket.IO for live events and WebRTC for audio and video at every stage of a conversation:
+* A member sends a message. The server stores it first and then pushes it to every participant.
+System response: “new_message” appears in the recipient’s chat; the unread badge updates.
+* While a member is typing, the others in the open chat see an indicator.
+System response: “user_typing” shows animated dots, which expire automatically.
+* When the recipient opens the chat, the sender’s ticks change.
+System response: “message_read” marks the message as read.
+* A member starts a voice or video call from the chat header.
+System response: “call:incoming” rings the other person with Accept and Decline buttons.
+* When a call ends, an entry is written into the chat.
+System response: “Voice call (2:14)” or “Missed voice call”.
+System Requirements
+1. Software Requirements
+* Operating system: Windows 10/11, macOS or Linux
+* Node.js 20.19+ or 22.12+ (required by the Vite frontend; the backend alone needs 18+) and npm
+* MongoDB 6 or newer (local or MongoDB Atlas)
+* Frontend: React 19, Vite 8, React Router 7, Socket.IO Client, plain CSS, Geist font
+* Backend: Express 4, Mongoose 8, Socket.IO 4, JSON Web Token, bcryptjs, zod, Multer, Helmet, CORS, express-rate-limit, Cloudinary
+* Calling: WebRTC (built into the browser), STUN and optional TURN server
+* Optional services: Cloudinary (media storage), Giphy API (GIF search), Metered or Cloudflare (managed TURN)
+* Tools: Visual Studio Code, Git and GitHub, Postman, a modern browser
+2. Hardware Requirements
+* Processor: Intel i5 / Ryzen 5 or above
+* RAM: minimum 8 GB (16 GB recommended)
+* Storage: 1 GB or more free space
+* Display: 1366 × 768 or higher; the interface also adapts to phones
+* Microphone and speakers for voice calls; a camera for video calls
+* Internet connection (HTTPS is required for calls outside localhost)
+Epic 1 – Full-Stack Project Architecture
+The architecture defines the structure of the client, server, database and real-time layer, and how they communicate.
+Technical Architecture
+ 01 image 
+
+The browser talks to the Node.js server in two ways: HTTP for accounts, history and uploads, and Socket.IO for live messages and call signalling. Call audio and video travel between browsers through WebRTC, directly or through a TURN relay.
+Frontend runs on: http://localhost:5173
+Backend runs on: http://localhost:5000
+ER Diagram
+ erd image 
+
+Flow
+Member / Group Admin / Platform Admin
+↓
+React + Vite Frontend
+↓
+Express REST API  and  Socket.IO Server
+↓
+JWT Authentication, Validation and Permission Checks
+↓
+Controllers / Socket Handlers
+↓
+Services (messaging, calls, storage, presence)
+↓
+MongoDB and Media Storage
+↓
+Live updates back to every participant
+Data Flow Diagram – Level 0
+ 05A image 
+
+Data Flow Diagram – Level 1
+ 05B image 
+
+Entities
+* User: name, email, phone, password (hashed), profileImage, statusMessage, role (user / admin), isActive, lastSeen, tokenVersion, notificationPreferences, privacy, preferences
+* Contact: userId, contactUserId, createdAt
+* Conversation: type (private / group), participants, privateKey, groupName, groupDescription, groupImage, admins, createdBy, lastMessage, unreadCounts, clearedAt, hiddenFor
+* Message: conversationId, senderId, messageType, content, media details, status, deliveredTo, readBy, editedAt, deleted, deletedFor, clientMessageId
+* Notification: userId, conversationId, messageId, type, content, isRead
+* Status: userId, type, content, backgroundColor, media details, hiddenFrom, viewers, expiresAt
+* Call: conversationId, callerId, calleeId, type, status, endReason, answeredAt, endedAt, duration
+* GroupCall: conversationId, startedBy, type, status, participants, answeredAt, endedAt, duration
+Relationships
+* One user can take part in many conversations, and a conversation has many participants.
+* Each pair of users has at most one private conversation (enforced by a unique privateKey).
+* One conversation contains many messages, one-to-one calls (private chats) or group calls (group chats).
+* One user can save many contacts and post many status updates.
+* A notification belongs to one user and points to one conversation and message.
+Modules
+Member Module
+* Register and log in with email or phone number
+* Find people by name, email or phone and add contacts
+* Private and group chat with text, photos, documents, voice messages, videos and GIFs
+* Edit and delete messages; clear or delete a chat
+* One-to-one and group voice and video calls; call history
+* Post and view status updates
+* Manage profile, privacy, notifications, theme and wallpaper
+Group Admin Module
+* Rename the group, change its description and picture
+* Add and remove members
+* Make or remove other group admins
+Platform Admin Module
+* List and search user accounts
+* Disable or re-enable accounts (a disabled user is signed out immediately)
+Features
+Authentication System
+* JWT authentication with a 7-day default lifetime
+* Password hashing with bcrypt (12 rounds)
+* Protected routes on the client and permission checks on the server
+* Logout that invalidates the tokens of all devices
+* Public self-registration; one account per email and per phone number
+Real-Time Features
+* Instant messaging with retry protection, so a resent message is not duplicated
+* Typing indicators, online status and last seen, with an option to hide last seen
+* Delivery and read receipts and unread counters
+* Voice and video calls with mute and camera controls; group calls of up to 6 people
+* In-app and browser notifications
+Other Features
+* 24-hour text, photo and video status updates with a viewer list and hide-from option
+* Upload limits: images 5 MB, voice messages 10 MB, documents 20 MB, videos 50 MB
+* Light, dark and system themes, and selectable chat wallpapers
+* Responsive layout with a bottom tab bar on phones
+Roles and Responsibilities
+A guest can only register or log in. Data access is scoped by membership and role.
+Role
+	Responsibilities
+	Member
+	Uses contacts, chats, calls and statuses; sees only conversations they belong to.
+	Group admin
+	A member who also manages one group’s details, members and admins.
+	Platform admin
+	Lists accounts and changes account status. The role is set directly in the database; the app has no screen or API to grant it.
+	
+
+Use Case Diagram
+ 03 image 
+
+User Flow
+1. The user registers with name, email, phone number and password.
+2. The user logs in with email or phone number and receives a token.
+3. The chat list loads and the Socket.IO connection opens.
+4. The user picks an existing chat, or finds a person through search or contacts.
+5. The user sends text, files, voice messages or GIFs; the other side receives them instantly.
+6. For a group, the user selects several people and names the group.
+7. The user starts a voice or video call from the chat header.
+8. After the call, an entry appears in the chat and in call history (one-to-one calls).
+9. The user can post a status, adjust settings, or log out.
+10. A platform admin reviews accounts from the admin page.
+User Flow Diagram
+ 04 image 
+
+MVC Pattern
+Model layer – Mongoose schemas: User, Contact, Conversation, Message, Notification, Status, Call, GroupCall. Handles database structure and validation.
+Controller layer – business logic: authentication, users, contacts, conversations, messages, groups, media, notifications, admin, GIFs, statuses and calls. Shared services (messaging, conversations, calls, storage, presence) are used by both REST controllers and socket handlers.
+View layer: the React frontend renders the interface; routes/index.js on the server maps REST requests to controllers and returns JSON.
+Class Diagram (selected service functions)
+ 07 image 
+
+Epic 2 – Project Setup and Configuration
+The project is kept in two repositories that are set up and started separately.
+Client (Frontend) Folder Structure
+ tree_fe image 
+
+Server (Backend) Folder Structure
+ tree_be image 
+
+Backend Setup
+git clone https://github.com/methreamarnath1/chitchat-backend.git
+cd chitchat-backend
+npm install
+cp .env.example .env     # then edit the values
+npm run dev
+Runs on: http://localhost:5000 (check http://localhost:5000/api/health)
+Frontend Setup
+git clone https://github.com/methreamarnath1/chitchat-frontend.git
+cd chitchat-frontend
+npm install
+npm run dev
+Runs on: http://localhost:5173
+Environment Variables (.env)
+Backend (main values; .env.example lists the rest):
+PORT=5000
+NODE_ENV=development
+MONGO_URI=mongodb://127.0.0.1:27017/chitchat
+JWT_SECRET=<long random string, 32+ characters>
+CLIENT_URL=http://localhost:5173
+CLOUDINARY_URL=<optional>
+GIPHY_API_KEY=<optional>
+TURN_URLS=<optional>
+TURN_USERNAME=<optional>
+TURN_CREDENTIAL=<optional>
+Frontend (needed for a production build; create the file by hand). During npm run dev these are ignored and Vite forwards /api, /uploads and /socket.io to port 5000.
+VITE_API_URL=https://<backend-host>/api
+VITE_SOCKET_URL=https://<backend-host>
+Epic 3 – Full-Stack Development
+Development follows the client/server split of Epic 2, with each layer kept independent so that one side can change with limited effect on the other.
+Development
+* Backend development: authentication and JWT authorization, profile and contacts, private and group conversations, message sending, editing and deletion, media upload and authorized download, notifications, statuses, call signalling and admin endpoints.
+* Database development: MongoDB collections for users, contacts, conversations, messages, notifications, statuses, calls and group calls, modelled with Mongoose and indexed for chat history and lookups.
+* Frontend development: React screens and components; AuthContext for the session, ChatContext with a reducer for conversations and messages, and CallContext for media streams and peer connections.
+Major Pages
+Route
+	Page
+	/register, /login
+	Account creation and sign-in
+	/chats, /chats/:conversationId
+	Chat list and conversation window
+	/new
+	Start a private chat or create a group
+	/groups/:id/info
+	Group details and member management
+	/contacts
+	Directory: contacts, people search, add by phone
+	/statuses
+	Status feed, posting and viewing
+	/calls
+	One-to-one call history
+	/settings
+	Profile, notifications, privacy, theme, wallpaper, logout
+	/admin
+	User management (admins only)
+	
+
+Real-Time Communication
+Socket.IO Communication
+ 09 image 
+
+Message Sequence Diagram
+ 06 image 
+
+Activity Diagram – Sending a Message
+ 08 image 
+
+One-to-One Call Sequence
+ 10A image 
+
+Group Call Sequence
+ groupcall_seq image 
+
+In a group call each browser connects to every other participant (mesh). The newcomer sends the offer to each member already in the call. With six participants each browser keeps five connections.
+Security Features
+* JWT authentication on protected REST routes and on the socket handshake
+* Password encryption with bcrypt
+* Access control: non-participants receive “404 Not Found” for conversations and media
+* Input validation with zod schemas
+* Rate limiting: 20 register/login attempts per 15 minutes; 60 message or status posts per minute over REST
+* Safe uploads: allow-listed file types, size limits and random storage names
+* Security headers through Helmet and a restricted CORS origin
+Messages are not end-to-end encrypted.
+Epic 4 – Project Execution
+Step 1: Start Backend Server
+cd chitchat-backend
+npm run dev
+Backend runs on: http://localhost:5000
+Step 2: Start Frontend Application
+cd chitchat-frontend
+npm run dev
+Frontend runs on: http://localhost:5173
+Step 3: Access Application
+Open the frontend URL. To try two users on one computer, use a normal window and a private window.
+Deployment Diagram (proposed)
+ 12 image 
+
+The frontend can be built with npm run build and hosted as static files (a Vercel rewrite file is included). The backend needs a host that supports long-lived connections, such as Render or Railway, with MongoDB Atlas and Cloudinary for storage.
+Output Screenshots
+The screens below come from the application’s frontend running with sample data in place of the backend. Names, messages and call records are fictional.
+1. Registration Page — name, email, country code, phone number and password
+ register image 
+
+2. Login Page — sign in with email or phone number
+ login image 
+
+3. Home – Chat List — conversations with unread badge and online indicators
+ chatlist image 
+
+4. Private Chat — text, shared document, call record and delivery ticks
+ private image 
+
+5. Group Chat — messages from several members with sender names
+ group image 
+
+6. New Conversation — choose a person for a private chat
+ newchat image 
+
+7. Create Group — select multiple members
+ newgroup image 
+
+8. Group Info — group admin controls for members and details
+ groupinfo image 
+
+9. Contact Directory — contacts, presence and add by phone number
+ contacts image 
+
+10. Notifications — unread notification list
+ notifications image 
+
+11. Status Page — own status with view count and contacts’ updates
+ status image 
+
+12. Add Status — text, background, photo or video
+ addstatus image 
+
+13. Status Viewer — full-screen text status
+ statusview image 
+
+14. Outgoing Call — calling screen with cancel button
+ calling image 
+
+15. Incoming Call — accept or decline a video call
+ incoming image 
+
+16. Group Voice Call — participants in the call with mute and leave controls
+ groupcall image 
+
+17. Call History — incoming, outgoing and missed calls
+ calls image 
+
+18. Settings — profile and notification preferences
+ settings image 
+
+19. Admin – User Management — list, enable and disable accounts
+ admin image 
+
+20. Mobile View — chat list and conversation on a phone-sized screen
+ mobile view 
+    mobile view 
+REST APIs
+All paths start with /api. Except health, register and login, every request needs Authorization: Bearer <token> (media links may pass ?token=).
+Health and Authentication
+Method and path
+	Purpose
+	GET /health
+	Server and database state
+	POST /auth/register
+	Create an account
+	POST /auth/login
+	Log in and get a token
+	GET /auth/me
+	Current user
+	POST /auth/logout
+	Invalidate tokens
+	
+
+Users and Contacts
+Method and path
+	Purpose
+	GET /users/search
+	Search people
+	GET /users/:userId
+	View a user
+	GET /users/by-phone/:phone
+	Find by phone
+	PUT /users/profile
+	Update profile or picture
+	PUT /users/preferences
+	Theme
+	PUT /users/privacy
+	Last-seen visibility
+	PUT /users/notification-preferences
+	Notification settings
+	GET /contacts
+	List contacts
+	POST /contacts
+	Add a contact
+	POST /contacts/match
+	Match phone numbers
+	DELETE /contacts/:contactId
+	Remove a contact
+	
+
+Conversations and Messages
+Method and path
+	Purpose
+	GET /conversations
+	Chat list
+	POST /conversations/private
+	Open or create a private chat
+	GET /conversations/:id
+	One conversation
+	GET /conversations/:id/messages
+	Message history
+	POST /conversations/:id/messages
+	Send text, GIF or file
+	PUT /conversations/:id/read
+	Mark chat read
+	POST /conversations/:id/clear
+	Clear chat for me
+	DELETE /conversations/:id
+	Delete private chat for me
+	GET /messages/:id
+	One message
+	PUT /messages/:id
+	Edit a message
+	DELETE /messages/:id
+	Delete (me or everyone)
+	PUT /messages/:id/read
+	Mark read up to a message
+	GET /media/:messageId
+	Download an attachment
+	
+
+Groups
+Method and path
+	Purpose
+	POST /groups
+	Create a group
+	PUT /groups/:id
+	Update name, description or picture
+	POST /groups/:id/members
+	Add members
+	DELETE /groups/:id/members/:userId
+	Remove a member or leave
+	PUT /groups/:id/admins/:userId
+	Make admin
+	DELETE /groups/:id/admins/:userId
+	Remove admin
+	
+
+Statuses, GIFs and Calls
+Method and path
+	Purpose
+	GET /statuses
+	Status feed
+	GET /statuses/mine
+	My statuses
+	POST /statuses
+	Post a status
+	GET /statuses/:id/media
+	Status photo or video
+	POST /statuses/:id/view
+	Mark viewed
+	GET /statuses/:id/viewers
+	Viewer list
+	DELETE /statuses/:id
+	Delete a status
+	GET /gifs/trending
+	Trending GIFs
+	GET /gifs/search
+	Search GIFs
+	GET /calls/ice-servers
+	STUN/TURN settings
+	GET /calls
+	One-to-one call history
+	GET /conversations/:id/call
+	Running group call
+	
+
+Notifications and Admin
+Method and path
+	Purpose
+	GET /notifications
+	List notifications
+	PUT /notifications/:id/read
+	Mark one read
+	PUT /notifications/read-all
+	Mark all read
+	GET /admin/users
+	List users (admin)
+	PUT /admin/users/:userId/status
+	Enable or disable (admin)
+	
+
+Socket.IO Events
+Area
+	Client sends
+	Server sends
+	Chat
+	join_conversation, leave_conversation, send_message, mark_read, typing
+	new_message, message_delivered, message_read, message_edited, message_deleted, user_typing, unread_updated, conversation_read, conversation_cleared, notification
+	Presence and groups
+	—
+	user_online, user_offline, group_updated, removed_from_group
+	Status
+	—
+	status_posted, status_viewed, status_deleted
+	One-to-one calls
+	call:invite, call:accept, call:reject, call:end, call:signal, call:media_state, call:rejoin
+	call:incoming, call:accepted, call:handled, call:signal, call:media_state, call:peer_reconnected, call:ended
+	Group calls
+	gcall:start, gcall:join, gcall:decline, gcall:leave, gcall:signal, gcall:media_state, gcall:rejoin
+	gcall:incoming, gcall:participant_joined, gcall:participant_left, gcall:handled, gcall:signal, gcall:media_state, gcall:peer_reconnected, gcall:ended
+	
+
+Important Functionalities Implemented
+* Authentication Module: registration, login by email or phone, JWT, password hashing, protected routes, logout from all devices
+* Contact Module: people search, add and remove contacts, phone matching
+* Messaging Module: private chat, media and GIFs, voice messages, edit, delete, receipts, pagination
+* Group Module: create groups, manage members and admins
+* Calling Module: one-to-one and group voice and video calls, call history, call entries in chat
+* Status Module: 24-hour updates with viewers and privacy
+* Admin Module: user listing and account enable/disable
+* Security Module: JWT, bcrypt, validation, rate limiting, authorized media
+* UI/UX Module: responsive design, themes, wallpapers, notifications
+Testing
+Checks Performed for this Document
+Check
+	Result
+	Frontend production build (npm run build)
+	Passed
+	Frontend lint (npm run lint)
+	Completed with 4 warnings (Statuses and Calls pages)
+	Backend JavaScript syntax check
+	Passed
+	GET /api/health with no database
+	200, database reported “disconnected”
+	Registration with invalid data
+	400 with field errors
+	Protected route without a token
+	401
+	Unknown route
+	404
+	Screen rendering with sample data
+	Screens captured above
+	
+
+Tests Still to be Run
+The end-to-end scripts in the backend need a running MongoDB and were not run: npm run test:e2e, npm run test:advanced, npm run test:v21 and npm run test:cloudinary. The cases below are expected results, not recorded passes.
+ID
+	Test case
+	Expected result
+	T01
+	Register with an email already in use
+	409 error
+	T02
+	Log in with a wrong password
+	401 error
+	T03
+	Send the same clientMessageId twice
+	One stored message
+	T04
+	Non-member requests an attachment
+	404
+	T05
+	Send a message between two browsers
+	Appears once, ticks update
+	T06
+	Make a call between two devices
+	Audio and video both ways; history entry
+	
+
+Known Limitations
+* Group calls are not listed on the Calls page.
+* The Status page does not refresh by itself when a new status arrives.
+* In a group voice call on a desktop screen, names in the participant panel can overlap.
+* Marking only part of a chat as read still resets the whole unread count.
+* “Delivered” means the recipient was connected when the message was sent, not that the device confirmed it.
+* The token is stored in localStorage and added to media URLs.
+* The message rate limit applies to REST requests only, not to messages sent over Socket.IO.
+* Presence and call state are held in memory, so the backend runs as a single instance.
+Future Enhancements
+* End-to-end encryption
+* Explicit delivery acknowledgements and accurate partial-read counts
+* Push notifications when the app is closed
+* Message search, reactions, replies and forwarding
+* A media server (SFU) for larger group calls
+* Redis support for running several server instances
+* Android and iOS applications
+Advantages of the System
+* Chats, files and call history stay together
+* Instant updates without refreshing the page
+* Voice and video calls directly in the browser
+* Controlled access to conversations and attachments
+* Works on desktop and phone screens
+* Scalable MERN architecture with a separate client and server
+Conclusion
+ChitChat is a MERN Stack application that brings private and group messaging, file sharing, status updates and voice and video calling into one web interface. Socket.IO keeps conversations live, WebRTC carries calls between browsers, and JWT authentication with server-side permission checks protects user data. The next steps are to run the end-to-end tests against a database, test calls on separate devices and address the limitations listed above.
+Demo Video Link: [add link]
+Frontend Repository: https://github.com/methreamarnath1/chitchat-frontend
+Backend Repository: https://github.com/methreamarnath1/chitchat-backend

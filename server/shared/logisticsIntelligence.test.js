@@ -73,3 +73,33 @@ test('evaluateSlaStatus flags Delayed, At Risk, On Time, and Completed accuratel
   );
   assert.equal(evaluateSlaStatus({ currentStatus: 'Delivered' }, now).status, 'Completed');
 });
+
+test('coordinate sanitization, geodesic arc, and polyline sampling work for real routes', async () => {
+  const {
+    buildGeodesicArc,
+    isValidCoordinates,
+    samplePolylineLatLng,
+    sanitizeCoordinates,
+  } = await import('./logisticsIntelligence.js');
+
+  assert.equal(isValidCoordinates(17.385, 78.4867), true);
+  assert.equal(isValidCoordinates(120, 78), false);
+  assert.equal(sanitizeCoordinates({ lat: 200, lon: 78 }), undefined);
+  assert.deepEqual(sanitizeCoordinates({ lat: 17.3850449, lon: 78.4866711 }), {
+    lat: 17.385045,
+    lon: 78.486671,
+  });
+
+  const hyd = { lat: 17.385, lon: 78.4867 };
+  const blr = { lat: 12.9716, lon: 77.5946 };
+  const arc = buildGeodesicArc(hyd, blr, 12);
+  assert.equal(arc.length, 13);
+  assert.ok(Math.abs(arc[0][0] - hyd.lat) < 0.01);
+  assert.ok(Math.abs(arc[arc.length - 1][0] - blr.lat) < 0.01);
+
+  const mid = samplePolylineLatLng(arc, 0.5);
+  assert.ok(mid.lat > blr.lat && mid.lat < hyd.lat);
+  const end = samplePolylineLatLng(arc, 1);
+  assert.ok(Math.abs(end.lat - blr.lat) < 0.01);
+});
+

@@ -4,6 +4,7 @@ import { ArrowRight, Calculator, MapPin, PackageCheck, Plane, Search, ShieldChec
 import { motion } from 'motion/react';
 import { api, extractErrorMessage } from '../api/client.js';
 import { FleetDioramaStage, FleetModeSelectorDeck } from '../components/FleetAnimationShowcase.jsx';
+import PlaceAutocompleteInput from '../components/PlaceAutocompleteInput.jsx';
 import {
   DOMESTIC_SERVICE_TYPES,
   INTERNATIONAL_SERVICE_TYPES,
@@ -558,12 +559,22 @@ export default function HomePage() {
                     <label htmlFor="est-from-city" className="block text-xs font-medium text-[#5C5162] dark:text-[#D8D6E0] mb-1.5">
                       Origin City
                     </label>
-                    <input
+                    <PlaceAutocompleteInput
                       id="est-from-city"
-                      type="text"
+                      type="city"
+                      country="India"
                       required
                       value={quoteForm.fromCity}
-                      onChange={(e) => setQuoteForm({ ...quoteForm, fromCity: e.target.value })}
+                      onChange={(val) => setQuoteForm((prev) => ({ ...prev, fromCity: val }))}
+                      onSelect={(item) =>
+                        setQuoteForm((prev) => ({
+                          ...prev,
+                          fromCity: item.city || item.label,
+                          fromState: item.state || prev.fromState,
+                          fromPostalCode: item.postalCode || prev.fromPostalCode,
+                        }))
+                      }
+                      placeholder="e.g. Hyderabad"
                       className="w-full bg-[#F7F3F6] dark:bg-[#474B57] focus:bg-white dark:focus:bg-[#525766] focus:ring-2 focus:ring-[#C02669]/35 rounded-xl px-3.5 py-2.5 text-sm text-[#1C1520] dark:text-[#F5F2F7] outline-none"
                     />
                   </div>
@@ -617,12 +628,22 @@ export default function HomePage() {
                     <label htmlFor="est-to-city" className="block text-xs font-medium text-[#5C5162] dark:text-[#D8D6E0] mb-1.5">
                       Destination City
                     </label>
-                    <input
+                    <PlaceAutocompleteInput
                       id="est-to-city"
-                      type="text"
+                      type="city"
+                      country={quoteForm.toCountry}
                       required
                       value={quoteForm.toCity}
-                      onChange={(e) => setQuoteForm({ ...quoteForm, toCity: e.target.value })}
+                      onChange={(val) => setQuoteForm((prev) => ({ ...prev, toCity: val }))}
+                      onSelect={(item) =>
+                        setQuoteForm((prev) => ({
+                          ...prev,
+                          toCity: item.city || item.label,
+                          toState: item.state || prev.toState,
+                          toPostalCode: item.postalCode || prev.toPostalCode,
+                        }))
+                      }
+                      placeholder="e.g. Bengaluru"
                       className="w-full bg-[#F7F3F6] dark:bg-[#474B57] focus:bg-white dark:focus:bg-[#525766] focus:ring-2 focus:ring-[#C02669]/35 rounded-xl px-3.5 py-2.5 text-sm text-[#1C1520] dark:text-[#F5F2F7] outline-none"
                     />
                   </div>

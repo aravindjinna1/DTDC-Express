@@ -53,6 +53,26 @@ export async function authenticate(req, res, next) {
   }
 }
 
+export async function optionalAuthenticate(req, _res, next) {
+  try {
+    const authHeader = req.headers.authorization || '';
+    if (!authHeader.startsWith('Bearer ')) {
+      return next();
+    }
+    const token = authHeader.slice(7).trim();
+    if (!token) return next();
+
+    const decoded = jwt.verify(token, getJwtSecret());
+    const user = await User.findById(decoded.sub).select('-passwordHash').lean();
+    if (user && user.isActive) {
+      req.user = user;
+    }
+  } catch {
+    // Public endpoint continues without authenticated context
+  }
+  next();
+}
+
 export function requireRole(...allowedRoles) {
   return (req, res, next) => {
     if (!req.user) {

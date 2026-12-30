@@ -2,7 +2,12 @@ import { useEffect, useState } from 'react';
 import { Check, Copy, KeyRound, MessageCircle, QrCode, X } from 'lucide-react';
 import { api } from '../api/client.js';
 
-export default function DeliveryPassModal({ trackingId, handoverOtp = '', onClose }) {
+export default function DeliveryPassModal({
+  trackingId,
+  handoverOtp = '',
+  otpLabel = 'Secure Handover OTP',
+  onClose,
+}) {
   const [qrData, setQrData] = useState(null);
   const [copied, setCopied] = useState(false);
 
@@ -17,7 +22,7 @@ export default function DeliveryPassModal({ trackingId, handoverOtp = '', onClos
   const shareUrl = qrData?.shareUrl || `${window.location.origin}/track/${trackingId}`;
   const whatsappText = encodeURIComponent(
     `Track your DTDC Express parcel (${trackingId}) live: ${shareUrl}${
-      handoverOtp ? `\nSecure delivery OTP: ${handoverOtp}` : ''
+      handoverOtp ? `\n${otpLabel}: ${handoverOtp}` : ''
     }`
   );
 
@@ -79,7 +84,7 @@ export default function DeliveryPassModal({ trackingId, handoverOtp = '', onClos
           <div className="mt-4 rounded-2xl bg-[#FDF2F7] dark:bg-[#543247] px-4 py-3 flex items-center justify-between">
             <div className="flex items-center gap-2 text-xs text-[#831843] dark:text-[#F9A8D4]">
               <KeyRound className="w-4 h-4" aria-hidden="true" />
-              <span className="font-semibold">Secure Handover OTP</span>
+              <span className="font-semibold">{otpLabel}</span>
             </div>
             <span className="font-mono-tabular text-lg font-bold tracking-widest text-[#C02669] dark:text-[#F472B6]">
               {handoverOtp}

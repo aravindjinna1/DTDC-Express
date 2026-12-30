@@ -59,6 +59,30 @@ export function canCustomerModifyShipment(status) {
   return status === 'Booked' || status === 'Pickup Scheduled';
 }
 
+export function getActiveOtpStage(currentStatus) {
+  if (currentStatus === 'Booked' || currentStatus === 'Pickup Scheduled') {
+    return 'pickup';
+  }
+  if (currentStatus === 'Out for Delivery' || currentStatus === 'Delivery Attempted') {
+    return 'delivery';
+  }
+  return null;
+}
+
+export function getRequiredOtpStage(currentStatus, nextStatus) {
+  if (!nextStatus || currentStatus === nextStatus) return null;
+  if (
+    (currentStatus === 'Booked' || currentStatus === 'Pickup Scheduled') &&
+    nextStatus === 'Picked Up'
+  ) {
+    return 'pickup';
+  }
+  if (nextStatus === 'Delivered' && currentStatus !== 'Delivered') {
+    return 'delivery';
+  }
+  return null;
+}
+
 const METRO_CITIES = new Set([
   'mumbai',
   'delhi',

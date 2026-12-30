@@ -1,10 +1,16 @@
+import crypto from 'node:crypto';
 import mongoose from 'mongoose';
 import { Shipment, ShipmentAssignment, TrackingEvent } from '../models/index.js';
 import { safeText } from '../middleware/auth.js';
 import { createShipmentNotification } from '../services/notificationService.js';
 import { broadcastEvent } from '../services/realtimeService.js';
 import { dispatchWebhooks } from '../services/webhookService.js';
-import { isValidStatusTransition, SHIPMENT_STATUSES } from '../shared/shippingRules.js';
+import {
+  getRequiredOtpStage,
+  isValidStatusTransition,
+  SHIPMENT_STATUSES,
+} from '../shared/shippingRules.js';
+import { generateHandoverOtp } from '../shared/logisticsIntelligence.js';
 
 const SAFE_IMAGE_DATA_URL_RE = /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/;
 
@@ -19,6 +25,33 @@ function sanitizePhotoDataUrl(raw) {
     throw new Error('Proof of delivery photo must be a PNG, JPEG, or WebP image.');
   }
   return trimmed;
+}
+
+function otpMatches(expected, provided) {
+  const a = String(expected || '').trim();
+  const b = String(provided || '').trim();
+  if (!a || !b || a.length !== b.length) return false;
+  return crypto.timingSafeEqual(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8'));
+}
+
+function stripOtpFields(shipmentDoc) {
+  const obj = typeof shipmentDoc?.toObject === 'function' ? shipmentDoc.toObject() : { ...shipmentDoc };
+  const hasPickupOtp = Boolean(obj.pickupOtp);
+  const hasHandoverOtp = Boolean(obj.handoverOtp);
+  delete obj.pickupOtp;
+  delete obj.handoverOtp;
+  return { ...obj, hasPickupOtp, hasHandoverOtp };
+}
+
+async function ensureStageOtpExists(shipment, stage) {
+  if (stage === 'pickup' && !shipment.pickupOtp) {
+    shipment.pickupOtp = generateHandoverOtp();
+    await shipment.save();
+  }
+  if (stage === 'delivery' && !shipment.handoverOtp) {
+    shipment.handoverOtp = generateHandoverOtp();
+    await shipment.save();
+  }
 }
 
 export async function listQueue(req, res, next) {
@@ -73,7 +106,7 @@ export async function listQueue(req, res, next) {
     }
 
     const enriched = shipments.map((s) => ({
-      ...s,
+      ...stripOtpFields(s),
       events: eventsByShipment.get(String(s._id)) || [],
     }));
 
@@ -102,22 +135,72 @@ export async function addTrackingEvent(req, res, next) {
       return res.status(400).json({ error: 'Hub or checkpoint location is required.' });
     }
 
+    let otpRemarkSuffix = '';
     if (nextStatus !== shipment.currentStatus) {
       if (!isValidStatusTransition(shipment.currentStatus, nextStatus)) {
         return res.status(400).json({
           error: `Cannot transition shipment directly from "${shipment.currentStatus}" to "${nextStatus}".`,
         });
       }
+
+      const requiredStage = getRequiredOtpStage(shipment.currentStatus, nextStatus);
+      if (requiredStage === 'pickup') {
+        await ensureStageOtpExists(shipment, 'pickup');
+        const provided = safeText(req.body?.pickupOtp || req.body?.otp, 12);
+        if (!provided) {
+          return res.status(400).json({
+            error: 'A 4-digit Pickup OTP from the sender dashboard is required before marking this parcel as "Picked Up".',
+          });
+        }
+        if (!otpMatches(shipment.pickupOtp, provided)) {
+          return res.status(400).json({
+            error: 'Invalid Pickup OTP. Ask the sender for the live 4-digit OTP shown on their tracking dashboard.',
+          });
+        }
+        shipment.pickupVerifiedAt = new Date();
+        shipment.pickupVerifiedBy = req.user._id;
+        otpRemarkSuffix = ' [Pickup OTP verified]';
+      } else if (requiredStage === 'delivery') {
+        await ensureStageOtpExists(shipment, 'delivery');
+        const provided = safeText(req.body?.handoverOtp || req.body?.confirmationCode || req.body?.otp, 12);
+        if (!provided) {
+          return res.status(400).json({
+            error: 'A 4-digit Delivery Handover OTP from the recipient dashboard is required before marking this parcel as "Delivered".',
+          });
+        }
+        if (!otpMatches(shipment.handoverOtp, provided)) {
+          return res.status(400).json({
+            error: 'Invalid Delivery Handover OTP. Ask the recipient for the live 4-digit OTP shown on their tracking dashboard.',
+          });
+        }
+        shipment.deliveryVerifiedAt = new Date();
+        shipment.deliveryVerifiedBy = req.user._id;
+        shipment.proofOfDelivery = {
+          recipientName: safeText(req.body?.recipientName, 100) || shipment.deliveryAddress.contactName,
+          confirmationCode: provided,
+          notes: remarks,
+          photoDataUrl: shipment.proofOfDelivery?.photoDataUrl || '',
+          capturedAt: new Date(),
+          capturedBy: req.user._id,
+        };
+        otpRemarkSuffix = ' [Delivery OTP verified]';
+      }
+
+      if (nextStatus === 'Out for Delivery' && !shipment.handoverOtp) {
+        shipment.handoverOtp = generateHandoverOtp();
+      }
+
       shipment.currentStatus = nextStatus;
       await shipment.save();
     }
 
+    const baseRemarks = remarks || `Milestone recorded at ${location}.`;
     const event = await TrackingEvent.create({
       shipmentId: shipment._id,
       status: nextStatus,
       location,
       hubCode,
-      remarks: remarks || `Milestone recorded at ${location}.`,
+      remarks: `${baseRemarks}${otpRemarkSuffix}`,
       updatedBy: req.user._id,
       eventAt: new Date(),
     });
@@ -127,18 +210,23 @@ export async function addTrackingEvent(req, res, next) {
       { $set: { assignmentStatus: nextStatus === 'Delivered' ? 'Completed' : 'In Progress' } }
     );
 
+    const notifMessage =
+      nextStatus === 'Out for Delivery'
+        ? `${location}. Your live 4-digit Delivery Handover OTP is now visible on your tracking dashboard.`
+        : `${location}${remarks ? ` — ${remarks}` : ''}${otpRemarkSuffix}`;
+
     await createShipmentNotification({
       userId: shipment.customerId,
       shipment,
       status: nextStatus,
       title: `${shipment.trackingId} · ${nextStatus}`,
-      message: `${location}${remarks ? ` — ${remarks}` : ''}`,
+      message: notifMessage,
     });
 
     const events = await TrackingEvent.find({ shipmentId: shipment._id }).sort({ eventAt: 1 }).lean();
     broadcastEvent('shipment_updated', { trackingId: shipment.trackingId, status: nextStatus, location });
     dispatchWebhooks('shipment.status_updated', { trackingId: shipment.trackingId, status: nextStatus, location }, shipment.customerId);
-    res.status(201).json({ shipment, event, events });
+    res.status(201).json({ shipment: stripOtpFields(shipment), event, events });
   } catch (err) {
     next(err);
   }
@@ -165,6 +253,44 @@ export async function updateShipmentStatus(req, res, next) {
       });
     }
 
+    let otpRemarkSuffix = '';
+    const requiredStage = getRequiredOtpStage(shipment.currentStatus, nextStatus);
+    if (requiredStage === 'pickup') {
+      await ensureStageOtpExists(shipment, 'pickup');
+      const provided = safeText(req.body?.pickupOtp || req.body?.otp, 12);
+      if (!provided || !otpMatches(shipment.pickupOtp, provided)) {
+        return res.status(400).json({
+          error: 'Valid 4-digit Pickup OTP from the sender dashboard is required before marking this parcel as "Picked Up".',
+        });
+      }
+      shipment.pickupVerifiedAt = new Date();
+      shipment.pickupVerifiedBy = req.user._id;
+      otpRemarkSuffix = ' [Pickup OTP verified]';
+    } else if (requiredStage === 'delivery') {
+      await ensureStageOtpExists(shipment, 'delivery');
+      const provided = safeText(req.body?.handoverOtp || req.body?.confirmationCode || req.body?.otp, 12);
+      if (!provided || !otpMatches(shipment.handoverOtp, provided)) {
+        return res.status(400).json({
+          error: 'Valid 4-digit Delivery Handover OTP from the recipient dashboard is required before marking this parcel as "Delivered".',
+        });
+      }
+      shipment.deliveryVerifiedAt = new Date();
+      shipment.deliveryVerifiedBy = req.user._id;
+      shipment.proofOfDelivery = {
+        recipientName: safeText(req.body?.recipientName, 100) || shipment.deliveryAddress.contactName,
+        confirmationCode: provided,
+        notes: remarks,
+        photoDataUrl: shipment.proofOfDelivery?.photoDataUrl || '',
+        capturedAt: new Date(),
+        capturedBy: req.user._id,
+      };
+      otpRemarkSuffix = ' [Delivery OTP verified]';
+    }
+
+    if (nextStatus === 'Out for Delivery' && !shipment.handoverOtp) {
+      shipment.handoverOtp = generateHandoverOtp();
+    }
+
     shipment.currentStatus = nextStatus;
     await shipment.save();
 
@@ -173,7 +299,7 @@ export async function updateShipmentStatus(req, res, next) {
       status: nextStatus,
       location,
       hubCode,
-      remarks: remarks || `Shipment moved to ${nextStatus}.`,
+      remarks: `${remarks || `Shipment moved to ${nextStatus}.`}${otpRemarkSuffix}`,
       updatedBy: req.user._id,
       eventAt: new Date(),
     });
@@ -183,18 +309,23 @@ export async function updateShipmentStatus(req, res, next) {
       { $set: { assignmentStatus: nextStatus === 'Delivered' ? 'Completed' : 'In Progress' } }
     );
 
+    const notifMessage =
+      nextStatus === 'Out for Delivery'
+        ? `${location}. Your live 4-digit Delivery Handover OTP is now visible on your tracking dashboard.`
+        : `${location}${remarks ? ` — ${remarks}` : ''}${otpRemarkSuffix}`;
+
     await createShipmentNotification({
       userId: shipment.customerId,
       shipment,
       status: nextStatus,
       title: `${shipment.trackingId} · ${nextStatus}`,
-      message: `${location}${remarks ? ` — ${remarks}` : ''}`,
+      message: notifMessage,
     });
 
     const events = await TrackingEvent.find({ shipmentId: shipment._id }).sort({ eventAt: 1 }).lean();
     broadcastEvent('shipment_updated', { trackingId: shipment.trackingId, status: nextStatus, location });
     dispatchWebhooks('shipment.status_updated', { trackingId: shipment.trackingId, status: nextStatus, location }, shipment.customerId);
-    res.json({ shipment, event, events });
+    res.json({ shipment: stripOtpFields(shipment), event, events });
   } catch (err) {
     next(err);
   }
@@ -222,9 +353,23 @@ export async function recordDeliveryOutcome(req, res, next) {
     }
 
     const recipientOrNote = safeText(req.body?.recipientName, 100);
-    const confirmationCode = safeText(req.body?.confirmationCode, 24);
+    const confirmationCode = safeText(req.body?.confirmationCode || req.body?.otp, 24);
     const remarks = safeText(req.body?.remarks, 300);
     const location = safeText(req.body?.location, 120) || `${shipment.deliveryAddress.city} Delivery Point`;
+
+    if (outcome === 'Delivered') {
+      await ensureStageOtpExists(shipment, 'delivery');
+      if (!confirmationCode) {
+        return res.status(400).json({
+          error: 'Enter the 4-digit Delivery Handover OTP from the recipient tracking dashboard to confirm delivery.',
+        });
+      }
+      if (!otpMatches(shipment.handoverOtp, confirmationCode)) {
+        return res.status(400).json({
+          error: 'Delivery Handover OTP does not match the recipient dashboard. Delivery was not recorded.',
+        });
+      }
+    }
 
     let photoDataUrl = '';
     if (req.body?.photoDataUrl) {
@@ -237,19 +382,20 @@ export async function recordDeliveryOutcome(req, res, next) {
 
     const formattedRemarks =
       outcome === 'Delivered'
-        ? `Delivered${recipientOrNote ? ` (Received by ${recipientOrNote})` : ''}${
-            confirmationCode ? ` [Code: ${confirmationCode}]` : ''
-          }.${remarks ? ` ${remarks}` : ''}`
+        ? `Delivered${recipientOrNote ? ` (Received by ${recipientOrNote})` : ''} [Delivery OTP verified].${remarks ? ` ${remarks}` : ''}`
         : `Delivery attempted — ${remarks || 'Recipient unavailable; re-attempt scheduled.'}`;
 
     shipment.currentStatus = outcome;
     if (outcome === 'Delivered') {
+      const verifiedAt = new Date();
+      shipment.deliveryVerifiedAt = verifiedAt;
+      shipment.deliveryVerifiedBy = req.user._id;
       shipment.proofOfDelivery = {
         recipientName: recipientOrNote || shipment.deliveryAddress.contactName,
-        confirmationCode: confirmationCode || 'POD-SIG',
+        confirmationCode,
         notes: remarks,
         photoDataUrl,
-        capturedAt: new Date(),
+        capturedAt: verifiedAt,
         capturedBy: req.user._id,
       };
     }
@@ -288,7 +434,7 @@ export async function recordDeliveryOutcome(req, res, next) {
       { trackingId: shipment.trackingId, status: outcome, location },
       shipment.customerId
     );
-    res.json({ shipment, event, events });
+    res.json({ shipment: stripOtpFields(shipment), event, events });
   } catch (err) {
     next(err);
   }
@@ -299,18 +445,28 @@ export async function verifyDeliveryOtp(req, res, next) {
     if (!mongoose.isValidObjectId(req.params.id)) {
       return res.status(400).json({ error: 'Invalid shipment identifier.' });
     }
-    const shipment = await Shipment.findById(req.params.id).select('trackingId handoverOtp').lean();
+    const stage = safeText(req.body?.stage, 16) === 'pickup' ? 'pickup' : 'delivery';
+    const shipment = await Shipment.findById(req.params.id);
     if (!shipment) {
       return res.status(404).json({ error: 'Shipment not found.' });
     }
+
+    await ensureStageOtpExists(shipment, stage);
     const otp = safeText(req.body?.otp, 12);
-    const verified = Boolean(shipment.handoverOtp) && otp === shipment.handoverOtp;
+    const expected = stage === 'pickup' ? shipment.pickupOtp : shipment.handoverOtp;
+    const verified = otpMatches(expected, otp);
+
     res.json({
       verified,
+      stage,
       trackingId: shipment.trackingId,
       message: verified
-        ? 'Handover OTP matches recipient delivery pass.'
-        : 'OTP does not match the recipient delivery pass.',
+        ? stage === 'pickup'
+          ? 'Pickup OTP matches the sender dashboard.'
+          : 'Delivery Handover OTP matches the recipient dashboard.'
+        : stage === 'pickup'
+          ? 'Pickup OTP does not match the sender dashboard.'
+          : 'Delivery OTP does not match the recipient dashboard.',
     });
   } catch (err) {
     next(err);

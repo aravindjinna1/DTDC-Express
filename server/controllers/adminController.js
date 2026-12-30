@@ -11,7 +11,9 @@ import {
 } from '../models/index.js';
 import { safeText } from '../middleware/auth.js';
 import { SERVICE_TYPES, SHIPMENT_STATUSES, ZONES } from '../shared/shippingRules.js';
-import { evaluateSlaStatus } from '../shared/logisticsIntelligence.js';
+import { evaluateSlaStatus, generateHandoverOtp } from '../shared/logisticsIntelligence.js';
+import { createShipmentNotification } from '../services/notificationService.js';
+import { broadcastEvent } from '../services/realtimeService.js';
 
 export async function listShipments(req, res, next) {
   try {
@@ -45,6 +47,7 @@ export async function listShipments(req, res, next) {
 
     const [shipments, allMatchingForStats] = await Promise.all([
       Shipment.find(filter)
+        .select('-pickupOtp -handoverOtp')
         .populate('customerId', 'name email phone')
         .sort({ createdAt: -1 })
         .limit(100)
@@ -92,9 +95,14 @@ export async function overrideShipment(req, res, next) {
 
     const actions = [];
     const nextStatus = safeText(req.body?.currentStatus, 40);
+    let statusChangedTo = '';
     if (nextStatus && SHIPMENT_STATUSES.includes(nextStatus) && nextStatus !== shipment.currentStatus) {
       const prev = shipment.currentStatus;
       shipment.currentStatus = nextStatus;
+      statusChangedTo = nextStatus;
+      if (nextStatus === 'Out for Delivery' && !shipment.handoverOtp) {
+        shipment.handoverOtp = generateHandoverOtp();
+      }
       actions.push(`Status corrected ${prev} -> ${nextStatus}`);
 
       await TrackingEvent.create({
@@ -129,6 +137,23 @@ export async function overrideShipment(req, res, next) {
 
     await shipment.save();
 
+    if (statusChangedTo) {
+      if (statusChangedTo === 'Out for Delivery') {
+        await createShipmentNotification({
+          userId: shipment.customerId,
+          shipment,
+          status: statusChangedTo,
+          title: `${shipment.trackingId} · Out for Delivery`,
+          message: 'Your parcel is out for delivery. A live 4-digit Delivery Handover OTP is now visible on your tracking dashboard.',
+        });
+      }
+      broadcastEvent('shipment_updated', {
+        trackingId: shipment.trackingId,
+        status: statusChangedTo,
+        location: safeText(req.body?.location, 120) || 'Operations Control Desk',
+      });
+    }
+
     await AdminAuditLog.create({
       adminId: req.user._id,
       entityType: 'Shipment',
@@ -137,7 +162,10 @@ export async function overrideShipment(req, res, next) {
       reason,
     });
 
-    res.json({ shipment });
+    const safeShipment = shipment.toObject();
+    delete safeShipment.pickupOtp;
+    delete safeShipment.handoverOtp;
+    res.json({ shipment: safeShipment });
   } catch (err) {
     next(err);
   }

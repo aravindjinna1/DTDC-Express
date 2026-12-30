@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Menu, Moon, Sun, X } from 'lucide-react';
+import { Menu, Moon, Sun, User, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useTheme } from '../context/ThemeContext.jsx';
@@ -26,15 +26,12 @@ export default function Navbar() {
     navLinks.push({ to: '/dashboard', label: 'My Shipments' });
     navLinks.push({ to: '/hub', label: 'Business Hub' });
     navLinks.push({ to: '/addresses', label: 'Addresses' });
-    navLinks.push({ to: '/profile', label: 'Profile' });
   } else if (user?.role === 'staff') {
     navLinks.push({ to: '/staff', label: 'Operations' });
-    navLinks.push({ to: '/profile', label: 'Profile' });
   } else if (user?.role === 'admin') {
     navLinks.push({ to: '/admin', label: 'Admin' });
     navLinks.push({ to: '/hub', label: 'Business Hub' });
     navLinks.push({ to: '/staff', label: 'Operations' });
-    navLinks.push({ to: '/profile', label: 'Profile' });
   } else {
     navLinks.push({ to: '/#fleet', label: 'Live Fleet' });
     navLinks.push({ to: '/#services', label: 'Services' });
@@ -144,14 +141,6 @@ export default function Navbar() {
 
           {user ? (
             <>
-              <Link
-                to="/profile"
-                className="text-sm text-[#5C5162] dark:text-[#D8D6E0] hover:text-[#C02669] dark:hover:text-[#F472B6] whitespace-nowrap transition-colors"
-              >
-                <span className="font-medium text-[#1C1520] dark:text-[#F5F2F7]">{user.name}</span>
-                <span className="mx-1.5 text-[#8C8092] dark:text-[#B8BAC6]" aria-hidden="true">·</span>
-                <span className="capitalize text-[#8C8092] dark:text-[#B8BAC6]">{user.role}</span>
-              </Link>
               <button
                 type="button"
                 onClick={handleLogout}
@@ -159,6 +148,18 @@ export default function Navbar() {
               >
                 Sign Out
               </button>
+              <Link
+                to="/profile"
+                aria-label="Profile"
+                title="Profile"
+                className={`w-10 h-10 rounded-xl flex items-center justify-center shadow-soft-btn shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C02669] ${
+                  isActive('/profile')
+                    ? 'bg-[#FDF2F7] dark:bg-[#5F3A51] text-[#C02669] dark:text-[#F472B6]'
+                    : 'bg-[#FAF8FA] dark:bg-[#474B57] text-[#1C1520] dark:text-[#F5F2F7] hover:bg-[#FDF2F7] dark:hover:bg-[#5F3A51] hover:text-[#C02669] dark:hover:text-[#F472B6]'
+                }`}
+              >
+                <User className="w-[18px] h-[18px]" aria-hidden="true" />
+              </Link>
             </>
           ) : (
             <Link
@@ -170,7 +171,7 @@ export default function Navbar() {
           )}
         </div>
 
-        {/* Mobile Theme Icon + Menu Button */}
+        {/* Mobile Theme Icon + Menu Button + Profile Icon */}
         <div className="flex md:hidden items-center gap-2 shrink-0">
           <button
             type="button"
@@ -185,6 +186,21 @@ export default function Navbar() {
               <Moon className="w-[18px] h-[18px]" aria-hidden="true" />
             )}
           </button>
+
+          {user && (
+            <Link
+              to="/profile"
+              aria-label="Profile"
+              title="Profile"
+              className={`w-10 h-10 rounded-xl flex items-center justify-center shadow-soft-btn shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C02669] ${
+                isActive('/profile')
+                  ? 'bg-[#FDF2F7] dark:bg-[#5F3A51] text-[#C02669] dark:text-[#F472B6]'
+                  : 'bg-[#FAF8FA] dark:bg-[#474B57] text-[#1C1520] dark:text-[#F5F2F7] hover:bg-[#FDF2F7] dark:hover:bg-[#5F3A51] hover:text-[#C02669] dark:hover:text-[#F472B6]'
+              }`}
+            >
+              <User className="w-[18px] h-[18px]" aria-hidden="true" />
+            </Link>
+          )}
 
           <button
             type="button"
@@ -234,22 +250,13 @@ export default function Navbar() {
             )}
             <div className="pt-2">
               {user ? (
-                <div className="flex items-center justify-between gap-4 pt-2">
-                  <Link
-                    to="/profile"
-                    onClick={() => setMobileOpen(false)}
-                    className="text-xs text-[#5C5162] dark:text-[#D8D6E0] hover:text-[#C02669]"
-                  >
-                    {user.name} · <span className="capitalize">{user.role}</span>
-                  </Link>
-                  <button
-                    type="button"
-                    onClick={handleLogout}
-                    className="px-4 py-2 rounded-xl bg-[#FDF2F7] dark:bg-[#543247] text-[#C02669] dark:text-[#F472B6] text-sm font-medium"
-                  >
-                    Sign Out
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="w-full px-4 py-2.5 rounded-xl bg-[#FDF2F7] dark:bg-[#543247] text-[#C02669] dark:text-[#F472B6] text-sm font-medium cursor-pointer"
+                >
+                  Sign Out
+                </button>
               ) : (
                 <Link
                   to="/auth"

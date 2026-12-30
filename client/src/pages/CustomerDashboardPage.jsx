@@ -809,9 +809,26 @@ export function ShipmentDetailPage() {
                   <ShieldAlert className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>File Claim / Report Issue</span>
                 </button>
-                {shipment.handoverOtp && (
-                  <span className="text-xs font-mono-tabular px-3 py-1.5 rounded-xl bg-[#FDF2F7] dark:bg-[#543247] text-[#831843] dark:text-[#F9A8D4]">
-                    Handover OTP: <strong>{shipment.handoverOtp}</strong>
+                {(shipment.currentStatus === 'Booked' || shipment.currentStatus === 'Pickup Scheduled') &&
+                  shipment.pickupOtp && (
+                    <span className="text-xs font-mono-tabular px-3 py-1.5 rounded-xl bg-[#FDF2F7] dark:bg-[#543247] text-[#831843] dark:text-[#F9A8D4]">
+                      Pickup OTP: <strong>{shipment.pickupOtp}</strong>
+                    </span>
+                  )}
+                {(shipment.currentStatus === 'Out for Delivery' || shipment.currentStatus === 'Delivery Attempted') &&
+                  shipment.handoverOtp && (
+                    <span className="text-xs font-mono-tabular px-3 py-1.5 rounded-xl bg-[#FDF2F7] dark:bg-[#543247] text-[#831843] dark:text-[#F9A8D4]">
+                      Delivery OTP: <strong>{shipment.handoverOtp}</strong>
+                    </span>
+                  )}
+                {shipment.pickupVerifiedAt && (
+                  <span className="text-xs font-medium text-[#15803D] dark:text-[#4ADE80]">
+                    Pickup OTP verified
+                  </span>
+                )}
+                {shipment.deliveryVerifiedAt && (
+                  <span className="text-xs font-medium text-[#15803D] dark:text-[#4ADE80]">
+                    Delivery OTP verified
                   </span>
                 )}
               </div>
@@ -1022,13 +1039,26 @@ export function ShipmentDetailPage() {
       {printOpen && shipment && (
         <PrintableWaybillModal shipment={shipment} onClose={() => setPrintOpen(false)} />
       )}
-      {passOpen && shipment && (
-        <DeliveryPassModal
-          trackingId={shipment.trackingId}
-          handoverOtp={shipment.handoverOtp || ''}
-          onClose={() => setPassOpen(false)}
-        />
-      )}
+      {passOpen && shipment && (() => {
+        const isPickupStage =
+          shipment.currentStatus === 'Booked' || shipment.currentStatus === 'Pickup Scheduled';
+        const isDeliveryStage =
+          shipment.currentStatus === 'Out for Delivery' || shipment.currentStatus === 'Delivery Attempted';
+        const modalOtp = isPickupStage
+          ? shipment.pickupOtp || ''
+          : isDeliveryStage
+            ? shipment.handoverOtp || ''
+            : '';
+        const modalLabel = isPickupStage ? 'Pickup Verification OTP' : 'Delivery Handover OTP';
+        return (
+          <DeliveryPassModal
+            trackingId={shipment.trackingId}
+            handoverOtp={modalOtp}
+            otpLabel={modalLabel}
+            onClose={() => setPassOpen(false)}
+          />
+        );
+      })()}
     </main>
   );
 }

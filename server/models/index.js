@@ -14,6 +14,14 @@ const userSchema = new mongoose.Schema(
   { timestamps: { createdAt: true, updatedAt: false } }
 );
 
+const coordinatesSchema = new mongoose.Schema(
+  {
+    lat: { type: Number, min: -90, max: 90 },
+    lon: { type: Number, min: -180, max: 180 },
+  },
+  { _id: false }
+);
+
 const addressSchema = new mongoose.Schema(
   {
     userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
@@ -26,6 +34,7 @@ const addressSchema = new mongoose.Schema(
     postalCode: { type: String, required: true, trim: true, maxlength: 16 },
     country: { type: String, default: 'India', trim: true, maxlength: 60 },
     label: { type: String, default: 'Home', trim: true, maxlength: 40 },
+    coordinates: { type: coordinatesSchema, default: undefined },
   },
   { timestamps: true }
 );
@@ -40,6 +49,7 @@ const embeddedAddressSchema = new mongoose.Schema(
     state: { type: String, required: true, trim: true },
     postalCode: { type: String, required: true, trim: true },
     country: { type: String, default: 'India', trim: true },
+    coordinates: { type: coordinatesSchema, default: undefined },
   },
   { _id: false }
 );
@@ -89,7 +99,12 @@ const shipmentSchema = new mongoose.Schema(
       capturedAt: { type: Date },
       capturedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     },
+    pickupOtp: { type: String, default: '', trim: true, maxlength: 8 },
+    pickupVerifiedAt: { type: Date },
+    pickupVerifiedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     handoverOtp: { type: String, default: '', trim: true, maxlength: 8 },
+    deliveryVerifiedAt: { type: Date },
+    deliveryVerifiedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     declaredValue: { type: Number, default: 0, min: 0 },
     insurancePremium: { type: Number, default: 0, min: 0 },
     carbonKg: { type: Number, default: 0, min: 0 },

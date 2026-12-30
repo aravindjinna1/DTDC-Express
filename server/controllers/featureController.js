@@ -280,7 +280,8 @@ export async function runRecurringPickupNow(req, res, next) {
       paymentStatus: 'Paid',
       currentStatus: 'Booked',
       pickupSchedule: { date: today, slot: schedule.pickupSlot },
-      handoverOtp: generateHandoverOtp(),
+      pickupOtp: generateHandoverOtp(),
+      handoverOtp: '',
       carbonKg,
       slaDueAt: computeSlaDueAt(new Date(), schedule.serviceType),
     });

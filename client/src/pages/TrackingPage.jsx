@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
-import { Check, MapPin, Package, QrCode, Search, ShieldCheck } from 'lucide-react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Check, CheckCircle2, Copy, KeyRound, MapPin, Package, QrCode, Search, ShieldCheck } from 'lucide-react';
 import { motion } from 'motion/react';
 import { api, extractErrorMessage } from '../api/client.js';
+import { useAuth } from '../context/AuthContext.jsx';
 import StatusText from '../components/StatusText.jsx';
 import LiveRouteMap from '../components/LiveRouteMap.jsx';
 import DeliveryPassModal from '../components/DeliveryPassModal.jsx';
@@ -30,12 +31,14 @@ function getStepIndex(status) {
 export default function TrackingPage() {
   const { trackingId: routeTrackingId } = useParams();
   const navigate = useNavigate();
+  const { user } = useAuth();
 
   const [query, setQuery] = useState(routeTrackingId || '');
   const [tracking, setTracking] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [passOpen, setPassOpen] = useState(false);
+  const [otpCopied, setOtpCopied] = useState(false);
 
   async function fetchTracking(idToFetch) {
     const cleaned = (idToFetch || '').trim().toUpperCase();
@@ -65,7 +68,7 @@ export default function TrackingPage() {
       setTracking(null);
       setError('');
     }
-  }, [routeTrackingId]);
+  }, [routeTrackingId, user?._id]);
 
   useRealtimeStream({
     trackingId: routeTrackingId || '',
@@ -305,10 +308,90 @@ export default function TrackingPage() {
               </div>
             )}
 
+            {/* Live Two-Stage OTP Verification Panel */}
+            {tracking.activeOtp?.code ? (
+              <div className="mt-6 rounded-2xl bg-[#FDF2F7] dark:bg-[#543247] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2 text-[#831843] dark:text-[#F9A8D4]">
+                    <KeyRound className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <p className="font-display text-sm font-bold">{tracking.activeOtp.label}</p>
+                  </div>
+                  <p className="text-xs text-[#5C5162] dark:text-[#E5DCE4] max-w-md">
+                    {tracking.activeOtp.instructions} Shown live in your dashboard (no SMS or email sent).
+                  </p>
+                </div>
+                <div className="flex items-center gap-2.5 shrink-0">
+                  <span
+                    data-testid="live-tracking-otp"
+                    className="font-mono-tabular text-2xl font-bold tracking-[0.22em] text-[#C02669] dark:text-[#F472B6] bg-white dark:bg-[#3B3E48] px-4 py-2 rounded-xl shadow-soft-btn"
+                  >
+                    {tracking.activeOtp.code}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(tracking.activeOtp.code).catch(() => {});
+                      setOtpCopied(true);
+                      setTimeout(() => setOtpCopied(false), 1800);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-white dark:bg-[#3B3E48] text-[#1C1520] dark:text-[#F5F2F7] text-xs font-semibold shadow-soft-btn cursor-pointer"
+                  >
+                    {otpCopied ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-[#15803D] dark:text-[#4ADE80]" aria-hidden="true" />
+                        <span>Copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Copy</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+            ) : tracking.otpStatus?.required && !tracking.otpStatus?.isOwner ? (
+              <div className="mt-6 rounded-2xl bg-[#FAF8FA] dark:bg-[#363943] px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-start gap-2.5 text-xs text-[#5C5162] dark:text-[#D8D6E0]">
+                  <KeyRound className="w-4 h-4 text-[#C02669] dark:text-[#F472B6] shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>
+                    {tracking.otpStatus.viewerRole === 'staff' || tracking.otpStatus.viewerRole === 'admin'
+                      ? `Ask the ${tracking.otpStatus.stage === 'pickup' ? 'sender' : 'recipient'} for the live 4-digit ${tracking.otpStatus.stage === 'pickup' ? 'Pickup' : 'Delivery Handover'} OTP shown on their dashboard and verify it in Operations Queue.`
+                      : `A live 4-digit ${tracking.otpStatus.stage === 'pickup' ? 'Pickup Verification' : 'Delivery Handover'} OTP is required at this stage. Sign in as the shipment owner to view it.`}
+                  </span>
+                </div>
+                {tracking.otpStatus.viewerRole === 'guest' && (
+                  <Link
+                    to="/auth"
+                    className="inline-flex items-center justify-center px-4 py-2 rounded-xl bg-[#FDF2F7] dark:bg-[#543247] text-[#C02669] dark:text-[#F472B6] text-xs font-semibold shrink-0 whitespace-nowrap"
+                  >
+                    Sign in to view OTP
+                  </Link>
+                )}
+              </div>
+            ) : null}
+
+            {(tracking.otpStatus?.pickupVerified || tracking.otpStatus?.deliveryVerified) && (
+              <div className="mt-4 flex flex-wrap items-center gap-4 text-xs text-[#15803D] dark:text-[#4ADE80]">
+                {tracking.otpStatus.pickupVerified && (
+                  <span className="inline-flex items-center gap-1.5 font-medium">
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>Pickup OTP verified</span>
+                  </span>
+                )}
+                {tracking.otpStatus.deliveryVerified && (
+                  <span className="inline-flex items-center gap-1.5 font-medium">
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>Delivery OTP verified</span>
+                  </span>
+                )}
+              </div>
+            )}
+
             <p className="mt-6 flex items-center gap-2 text-xs text-[#8C8092] dark:text-[#B8BAC6]">
               <ShieldCheck className="w-4 h-4 text-[#C02669] dark:text-[#F472B6] shrink-0" aria-hidden="true" />
               <span>
-                Street addresses and recipient contact details are masked on public tracking lookups.
+                Street addresses, recipient contacts, and OTP codes are protected on public tracking lookups.
               </span>
             </p>
           </section>
@@ -413,6 +496,8 @@ export default function TrackingPage() {
       {passOpen && tracking && (
         <DeliveryPassModal
           trackingId={tracking.trackingId}
+          handoverOtp={tracking.activeOtp?.code || ''}
+          otpLabel={tracking.activeOtp?.label || 'Secure Handover OTP'}
           onClose={() => setPassOpen(false)}
         />
       )}

@@ -8,6 +8,8 @@ import {
   computeVolumetricWeightKg,
   determineShippingZone,
   generateTrackingId,
+  getActiveOtpStage,
+  getRequiredOtpStage,
   isValidStatusTransition,
   maskPublicShipment,
   parseBulkShipmentCsv,
@@ -200,3 +202,40 @@ test('determineShippingZone, calculateShippingQuote, and checkPostalServiceabili
   assert.equal(uaeCheck.hubCode, 'DXB-AIR');
 });
 
+test('two-stage OTP helpers require pickup OTP and delivery OTP at the right transitions and maskPublicShipment strips OTPs', () => {
+  assert.equal(getActiveOtpStage('Booked'), 'pickup');
+  assert.equal(getActiveOtpStage('Pickup Scheduled'), 'pickup');
+  assert.equal(getActiveOtpStage('Picked Up'), null);
+  assert.equal(getActiveOtpStage('In Transit'), null);
+  assert.equal(getActiveOtpStage('Out for Delivery'), 'delivery');
+  assert.equal(getActiveOtpStage('Delivery Attempted'), 'delivery');
+  assert.equal(getActiveOtpStage('Delivered'), null);
+
+  assert.equal(getRequiredOtpStage('Booked', 'Pickup Scheduled'), null);
+  assert.equal(getRequiredOtpStage('Booked', 'Picked Up'), 'pickup');
+  assert.equal(getRequiredOtpStage('Pickup Scheduled', 'Picked Up'), 'pickup');
+  assert.equal(getRequiredOtpStage('Picked Up', 'In Transit'), null);
+  assert.equal(getRequiredOtpStage('In Transit', 'Out for Delivery'), null);
+  assert.equal(getRequiredOtpStage('Out for Delivery', 'Delivery Attempted'), null);
+  assert.equal(getRequiredOtpStage('Out for Delivery', 'Delivered'), 'delivery');
+  assert.equal(getRequiredOtpStage('Delivery Attempted', 'Delivered'), 'delivery');
+
+  const masked = maskPublicShipment(
+    {
+      trackingId: 'DTDC99999999A',
+      currentStatus: 'Out for Delivery',
+      serviceType: 'Express',
+      zone: 'Local',
+      parcelType: 'Documents',
+      weightKg: 0.5,
+      pickupOtp: '1234',
+      handoverOtp: '5678',
+      pickupAddress: { city: 'Mumbai', state: 'Maharashtra', postalCode: '400001' },
+      deliveryAddress: { city: 'Mumbai', state: 'Maharashtra', postalCode: '400050' },
+      createdAt: new Date().toISOString(),
+    },
+    []
+  );
+  assert.equal('pickupOtp' in masked, false);
+  assert.equal('handoverOtp' in masked, false);
+});

@@ -21,6 +21,7 @@ import { useAuth } from '../context/AuthContext.jsx';
 import PrintableWaybillModal from '../components/PrintableWaybillModal.jsx';
 import BoxOptimizerPanel from '../components/BoxOptimizerPanel.jsx';
 import CustomsAssistantPanel from '../components/CustomsAssistantPanel.jsx';
+import PlaceAutocompleteInput from '../components/PlaceAutocompleteInput.jsx';
 import { calculateInsurancePremium } from '@shared/logisticsIntelligence.js';
 import {
   BULK_CSV_SAMPLE,
@@ -839,12 +840,25 @@ export default function BookParcelPage() {
                   <label htmlFor="pk-line1" className="block text-xs font-medium text-[#5C5162] dark:text-[#D8D6E0] mb-1.5">
                     Street Address / Locality *
                   </label>
-                  <input
+                  <PlaceAutocompleteInput
                     id="pk-line1"
-                    type="text"
+                    type="address"
+                    country={pickupAddress.country || 'India'}
                     required
                     value={pickupAddress.line1}
-                    onChange={(e) => setPickupAddress({ ...pickupAddress, line1: e.target.value })}
+                    onChange={(val) =>
+                      setPickupAddress((prev) => ({ ...prev, line1: val, coordinates: undefined }))
+                    }
+                    onSelect={(item) =>
+                      setPickupAddress((prev) => ({
+                        ...prev,
+                        line1: item.line1 || item.label || prev.line1,
+                        city: item.city || prev.city,
+                        state: item.state || prev.state,
+                        postalCode: item.postalCode || prev.postalCode,
+                        coordinates: { lat: item.lat, lon: item.lon },
+                      }))
+                    }
                     placeholder="House/Flat no., Street, Locality"
                     className="w-full bg-[#F7F3F6] dark:bg-[#474B57] focus:bg-white dark:focus:bg-[#525766] focus:ring-2 focus:ring-[#C02669]/30 rounded-xl px-3.5 py-2.5 text-sm text-[#1C1520] dark:text-[#F5F2F7] placeholder:text-[#8C8092] dark:placeholder:text-[#B8BAC6] outline-none"
                   />
@@ -853,13 +867,25 @@ export default function BookParcelPage() {
                   <label htmlFor="pk-city" className="block text-xs font-medium text-[#5C5162] dark:text-[#D8D6E0] mb-1.5">
                     City *
                   </label>
-                  <input
+                  <PlaceAutocompleteInput
                     id="pk-city"
-                    type="text"
+                    type="city"
+                    country={pickupAddress.country || 'India'}
                     required
                     value={pickupAddress.city}
-                    onChange={(e) => setPickupAddress({ ...pickupAddress, city: e.target.value })}
-                    placeholder="e.g. Bengaluru"
+                    onChange={(val) =>
+                      setPickupAddress((prev) => ({ ...prev, city: val, coordinates: undefined }))
+                    }
+                    onSelect={(item) =>
+                      setPickupAddress((prev) => ({
+                        ...prev,
+                        city: item.city || item.label,
+                        state: item.state || prev.state,
+                        postalCode: item.postalCode || prev.postalCode,
+                        coordinates: { lat: item.lat, lon: item.lon },
+                      }))
+                    }
+                    placeholder="e.g. Hyderabad"
                     className="w-full bg-[#F7F3F6] dark:bg-[#474B57] focus:bg-white dark:focus:bg-[#525766] focus:ring-2 focus:ring-[#C02669]/30 rounded-xl px-3.5 py-2.5 text-sm text-[#1C1520] dark:text-[#F5F2F7] placeholder:text-[#8C8092] dark:placeholder:text-[#B8BAC6] outline-none"
                   />
                 </div>
@@ -978,12 +1004,25 @@ export default function BookParcelPage() {
                   <label htmlFor="dl-line1" className="block text-xs font-medium text-[#5C5162] dark:text-[#D8D6E0] mb-1.5">
                     Street Address / Locality *
                   </label>
-                  <input
+                  <PlaceAutocompleteInput
                     id="dl-line1"
-                    type="text"
+                    type="address"
+                    country={deliveryAddress.country || 'India'}
                     required
                     value={deliveryAddress.line1}
-                    onChange={(e) => setDeliveryAddress({ ...deliveryAddress, line1: e.target.value })}
+                    onChange={(val) =>
+                      setDeliveryAddress((prev) => ({ ...prev, line1: val, coordinates: undefined }))
+                    }
+                    onSelect={(item) =>
+                      setDeliveryAddress((prev) => ({
+                        ...prev,
+                        line1: item.line1 || item.label || prev.line1,
+                        city: item.city || prev.city,
+                        state: item.state || prev.state,
+                        postalCode: item.postalCode || prev.postalCode,
+                        coordinates: { lat: item.lat, lon: item.lon },
+                      }))
+                    }
                     placeholder="Building, Street, Area"
                     className="w-full bg-[#F7F3F6] dark:bg-[#474B57] focus:bg-white dark:focus:bg-[#525766] focus:ring-2 focus:ring-[#C02669]/30 rounded-xl px-3.5 py-2.5 text-sm text-[#1C1520] dark:text-[#F5F2F7] placeholder:text-[#8C8092] dark:placeholder:text-[#B8BAC6] outline-none"
                   />
@@ -1009,13 +1048,25 @@ export default function BookParcelPage() {
                   <label htmlFor="dl-city" className="block text-xs font-medium text-[#5C5162] dark:text-[#D8D6E0] mb-1.5">
                     City *
                   </label>
-                  <input
+                  <PlaceAutocompleteInput
                     id="dl-city"
-                    type="text"
+                    type="city"
+                    country={deliveryAddress.country || 'India'}
                     required
                     value={deliveryAddress.city}
-                    onChange={(e) => setDeliveryAddress({ ...deliveryAddress, city: e.target.value })}
-                    placeholder={isInternationalRoute ? 'e.g. Singapore' : 'e.g. Mumbai'}
+                    onChange={(val) =>
+                      setDeliveryAddress((prev) => ({ ...prev, city: val, coordinates: undefined }))
+                    }
+                    onSelect={(item) =>
+                      setDeliveryAddress((prev) => ({
+                        ...prev,
+                        city: item.city || item.label,
+                        state: item.state || prev.state,
+                        postalCode: item.postalCode || prev.postalCode,
+                        coordinates: { lat: item.lat, lon: item.lon },
+                      }))
+                    }
+                    placeholder={isInternationalRoute ? 'e.g. Singapore' : 'e.g. Bengaluru'}
                     className="w-full bg-[#F7F3F6] dark:bg-[#474B57] focus:bg-white dark:focus:bg-[#525766] focus:ring-2 focus:ring-[#C02669]/30 rounded-xl px-3.5 py-2.5 text-sm text-[#1C1520] dark:text-[#F5F2F7] placeholder:text-[#8C8092] dark:placeholder:text-[#B8BAC6] outline-none"
                   />
                 </div>

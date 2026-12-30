@@ -27,13 +27,35 @@ import {
 async function ensureExtendedFeaturesData(aravindUser) {
   if (!aravindUser) return;
 
-  // Backfill carbonKg, handoverOtp, slaDueAt, and customs metadata on existing shipments
+  // Backfill carbonKg, two-stage OTPs, slaDueAt, and customs metadata on existing shipments
   const shipments = await Shipment.find({});
+  const postPickupStatuses = new Set([
+    'Picked Up',
+    'In Transit',
+    'Out for Delivery',
+    'Delivery Attempted',
+    'Delivered',
+  ]);
   for (let i = 0; i < shipments.length; i++) {
     const s = shipments[i];
     let dirty = false;
-    if (!s.handoverOtp) {
+    if (!s.pickupOtp) {
+      s.pickupOtp = String(1000 + ((i * 1319 + 2741) % 9000));
+      dirty = true;
+    }
+    if (postPickupStatuses.has(s.currentStatus) && !s.pickupVerifiedAt) {
+      s.pickupVerifiedAt = s.createdAt || new Date();
+      dirty = true;
+    }
+    if (
+      (s.currentStatus === 'Out for Delivery' || s.currentStatus === 'Delivery Attempted') &&
+      !s.handoverOtp
+    ) {
       s.handoverOtp = String(1000 + ((i * 1731 + 4829) % 9000));
+      dirty = true;
+    }
+    if (s.currentStatus === 'Delivered' && !s.deliveryVerifiedAt) {
+      s.deliveryVerifiedAt = s.proofOfDelivery?.capturedAt || s.updatedAt || new Date();
       dirty = true;
     }
     if (!s.carbonKg || s.carbonKg <= 0) {

@@ -23,6 +23,7 @@ export default function StaffQueuePage() {
     location: '',
     hubCode: '',
     remarks: '',
+    otp: '',
   });
   const [deliveryForm, setDeliveryForm] = useState({
     outcome: 'Delivered',
@@ -35,6 +36,7 @@ export default function StaffQueuePage() {
   const [submitting, setSubmitting] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
   const [otpVerifyStatus, setOtpVerifyStatus] = useState('');
+  const [eventOtpVerifyStatus, setEventOtpVerifyStatus] = useState('');
 
   async function loadQueue() {
     setLoading(true);
@@ -83,18 +85,28 @@ export default function StaffQueuePage() {
   const canRecordOutcome =
     selected &&
     (allowedNextStatuses.includes('Delivered') || allowedNextStatuses.includes('Delivery Attempted'));
+  const eventOtpStage =
+    selected &&
+    (selected.currentStatus === 'Booked' || selected.currentStatus === 'Pickup Scheduled') &&
+    eventForm.status === 'Picked Up'
+      ? 'pickup'
+      : selected && eventForm.status === 'Delivered' && selected.currentStatus !== 'Delivered'
+        ? 'delivery'
+        : null;
 
   function selectShipment(s) {
     setSelectedId(s._id);
     setFeedback('');
     setError('');
     setOtpVerifyStatus('');
+    setEventOtpVerifyStatus('');
     const nextList = ALLOWED_STATUS_TRANSITIONS[s.currentStatus] || [];
     setEventForm({
       status: nextList[0] || s.currentStatus,
       location: `${s.deliveryAddress.city} Transit Hub`,
       hubCode: `${s.deliveryAddress.city.slice(0, 3).toUpperCase()}-HUB`,
       remarks: '',
+      otp: '',
     });
     setDeliveryForm({
       outcome: 'Delivered',
@@ -134,14 +146,38 @@ export default function StaffQueuePage() {
     setFeedback('');
     setSubmitting(true);
     try {
-      await api.post(`/staff/shipments/${selected._id}/events`, eventForm);
+      const payload = {
+        status: eventForm.status,
+        location: eventForm.location,
+        hubCode: eventForm.hubCode,
+        remarks: eventForm.remarks,
+      };
+      if (eventOtpStage === 'pickup') payload.pickupOtp = eventForm.otp.trim();
+      if (eventOtpStage === 'delivery') payload.handoverOtp = eventForm.otp.trim();
+
+      await api.post(`/staff/shipments/${selected._id}/events`, payload);
       setFeedback(`Tracking milestone recorded for ${selected.trackingId}.`);
-      setEventForm((prev) => ({ ...prev, remarks: '' }));
+      setEventForm((prev) => ({ ...prev, remarks: '', otp: '' }));
+      setEventOtpVerifyStatus('');
       await loadQueue();
     } catch (err) {
       setError(extractErrorMessage(err));
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function handleVerifyEventOtp() {
+    if (!selected || !eventForm.otp.trim() || !eventOtpStage) return;
+    setEventOtpVerifyStatus('checking');
+    try {
+      const { data } = await api.post(`/staff/shipments/${selected._id}/verify-otp`, {
+        stage: eventOtpStage,
+        otp: eventForm.otp.trim(),
+      });
+      setEventOtpVerifyStatus(data.verified ? 'verified' : 'mismatch');
+    } catch {
+      setEventOtpVerifyStatus('mismatch');
     }
   }
 
@@ -154,6 +190,7 @@ export default function StaffQueuePage() {
     try {
       await api.post(`/staff/shipments/${selected._id}/delivery-outcome`, deliveryForm);
       setFeedback(`Recorded "${deliveryForm.outcome}" for ${selected.trackingId}.`);
+      setOtpVerifyStatus('');
       await loadQueue();
     } catch (err) {
       setError(extractErrorMessage(err));
@@ -167,6 +204,7 @@ export default function StaffQueuePage() {
     setOtpVerifyStatus('checking');
     try {
       const { data } = await api.post(`/staff/shipments/${selected._id}/verify-otp`, {
+        stage: 'delivery',
         otp: deliveryForm.confirmationCode.trim(),
       });
       setOtpVerifyStatus(data.verified ? 'verified' : 'mismatch');
@@ -370,6 +408,23 @@ export default function StaffQueuePage() {
                   </div>
                 </div>
 
+                {(selected.pickupVerifiedAt || selected.deliveryVerifiedAt) && (
+                  <div className="flex flex-wrap items-center gap-4 text-xs text-[#15803D] dark:text-[#4ADE80] mb-5">
+                    {selected.pickupVerifiedAt && (
+                      <span className="inline-flex items-center gap-1.5 font-medium">
+                        <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Pickup OTP verified</span>
+                      </span>
+                    )}
+                    {selected.deliveryVerifiedAt && (
+                      <span className="inline-flex items-center gap-1.5 font-medium">
+                        <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Delivery OTP verified</span>
+                      </span>
+                    )}
+                  </div>
+                )}
+
                 {/* Append Tracking Event / Transition */}
                 <h3 className="font-display text-base font-bold text-[#1C1520] dark:text-[#F5F2F7] mb-3">
                   Record Hub Scan &amp; Status Transition
@@ -436,6 +491,47 @@ export default function StaffQueuePage() {
                       className="w-full bg-[#F7F3F6] dark:bg-[#474B57] focus:bg-white dark:focus:bg-[#525766] focus:ring-2 focus:ring-[#C02669]/30 rounded-xl px-3.5 py-2.5 text-sm text-[#1C1520] dark:text-[#F5F2F7] placeholder:text-[#8C8092] dark:placeholder:text-[#B8BAC6] outline-none"
                     />
                   </div>
+                  {eventOtpStage && (
+                    <div className="rounded-2xl bg-[#FDF2F7] dark:bg-[#543247] p-4 space-y-2">
+                      <label htmlFor="ops-stage-otp" className="block text-xs font-semibold text-[#831843] dark:text-[#F9A8D4]">
+                        {eventOtpStage === 'pickup'
+                          ? 'Pickup Verification OTP (Required from sender dashboard) *'
+                          : 'Delivery Handover OTP (Required from recipient dashboard) *'}
+                      </label>
+                      <div className="flex gap-2 max-w-sm">
+                        <input
+                          id="ops-stage-otp"
+                          type="text"
+                          required
+                          value={eventForm.otp}
+                          onChange={(e) => {
+                            setEventOtpVerifyStatus('');
+                            setEventForm({ ...eventForm, otp: e.target.value });
+                          }}
+                          placeholder="Enter 4-digit OTP"
+                          className="flex-1 min-w-0 bg-white dark:bg-[#3B3E48] rounded-xl px-3.5 py-2 text-sm font-mono-tabular text-[#1C1520] dark:text-[#F5F2F7] outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={handleVerifyEventOtp}
+                          className="inline-flex items-center gap-1 px-3 rounded-xl bg-white dark:bg-[#3B3E48] text-[#C02669] dark:text-[#F472B6] text-xs font-semibold cursor-pointer shrink-0 shadow-soft-btn"
+                        >
+                          <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Verify</span>
+                        </button>
+                      </div>
+                      {eventOtpVerifyStatus === 'verified' && (
+                        <p className="text-[11px] font-semibold text-[#15803D] dark:text-[#4ADE80]">
+                          OTP matched — ready to submit transition
+                        </p>
+                      )}
+                      {eventOtpVerifyStatus === 'mismatch' && (
+                        <p className="text-[11px] font-semibold text-[#B91C1C] dark:text-[#FCA5A5]">
+                          OTP mismatch — check the live code on the customer&apos;s tracking dashboard
+                        </p>
+                      )}
+                    </div>
+                  )}
                   <button
                     type="submit"
                     disabled={submitting}
@@ -525,12 +621,13 @@ export default function StaffQueuePage() {
                       </div>
                       <div>
                         <label htmlFor="dlv-code" className="block text-xs font-medium text-[#5C5162] dark:text-[#D8D6E0] mb-1.5">
-                          Delivery OTP / Code
+                          Delivery OTP {deliveryForm.outcome === 'Delivered' ? '*' : '(Optional)'}
                         </label>
                         <div className="flex gap-1.5">
                           <input
                             id="dlv-code"
                             type="text"
+                            required={deliveryForm.outcome === 'Delivered'}
                             value={deliveryForm.confirmationCode}
                             onChange={(e) => {
                               setOtpVerifyStatus('');

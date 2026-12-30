@@ -4,13 +4,16 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "install:all": "npm --prefix server install && npm --prefix client install",
-    "dev": "EMBED_VITE=true node server/index.js",
-    "start": "node server/index.js",
-    "build": "npm --prefix client run build",
-    "preview": "npm --prefix client run preview",
+    "install:all": "npm --prefix server install --include=optional --no-audit --no-fund && npm --prefix client install --include=optional --no-audit --no-fund",
+    "postinstall": "npm --prefix server install --include=optional --no-audit --no-fund && npm --prefix client install --include=optional --no-audit --no-fund",
+    "ensure:server": "node -e \"import('node:fs').then(fs=>{if(!fs.existsSync('server/node_modules/express'))process.exit(1)})\" || npm --prefix server install --include=optional --no-audit --no-fund",
+    "ensure:client": "node -e \"import('node:fs').then(fs=>{const ok=fs.existsSync('client/node_modules/vite')&&(process.platform!=='linux'||process.arch!=='x64'||fs.existsSync('client/node_modules/lightningcss-linux-x64-gnu'));if(!ok)process.exit(1)})\" || npm --prefix client install --include=optional --no-audit --no-fund",
+    "dev": "npm run ensure:server && npm run ensure:client && EMBED_VITE=true node server/index.js",
+    "start": "npm run ensure:server && node server/index.js",
+    "build": "npm run ensure:client && npm --prefix client run build",
+    "preview": "npm run ensure:client && npm --prefix client run preview",
     "clean": "rm -rf dist",
-    "lint": "npm --prefix client run lint",
-    "test": "npm --prefix server test && npm --prefix client test"
+    "lint": "npm run ensure:client && npm --prefix client run lint",
+    "test": "npm run ensure:server && npm run ensure:client && npm --prefix server test && npm --prefix client test"
   }
 }

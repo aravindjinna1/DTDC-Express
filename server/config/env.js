@@ -20,5 +20,6 @@ export const env = Object.freeze({
   MONGODB_URI: (process.env.MONGODB_URI || '').trim(),
   JWT_SECRET: (process.env.JWT_SECRET || '').trim(),
   DATA_DIR: path.resolve(ROOT_DIR, '.mongodb-data'),
+  GEOAPIFY_API_KEY: (process.env.GEOAPIFY_API_KEY || '').trim(),
   VITE_API_BASE_URL: (process.env.VITE_API_BASE_URL || '/api').trim(),
 });

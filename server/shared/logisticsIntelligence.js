@@ -347,3 +347,113 @@ export function generateHandoverOtp(seed = '') {
   const raw = Math.floor(1000 + Math.random() * 9000);
   return seed ? String(raw) : String(raw);
 }
+
+// --- Real Map Coordinate & Polyline Geometry Helpers ---
+export function isValidCoordinates(lat, lon) {
+  return (
+    typeof lat === 'number' &&
+    typeof lon === 'number' &&
+    Number.isFinite(lat) &&
+    Number.isFinite(lon) &&
+    lat >= -90 &&
+    lat <= 90 &&
+    lon >= -180 &&
+    lon <= 180
+  );
+}
+
+export function sanitizeCoordinates(raw) {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const lat = Number(raw.lat);
+  const lon = Number(raw.lon);
+  if (!isValidCoordinates(lat, lon)) return undefined;
+  return { lat: Number(lat.toFixed(6)), lon: Number(lon.toFixed(6)) };
+}
+
+export function buildGeodesicArc(start, end, segments = 48) {
+  if (!start || !end) return [];
+  if (!isValidCoordinates(start.lat, start.lon) || !isValidCoordinates(end.lat, end.lon)) {
+    return [];
+  }
+  const toRad = (deg) => (deg * Math.PI) / 180;
+  const toDeg = (rad) => (rad * 180) / Math.PI;
+
+  const lat1 = toRad(start.lat);
+  const lon1 = toRad(start.lon);
+  const lat2 = toRad(end.lat);
+  const lon2 = toRad(end.lon);
+
+  const cosDelta =
+    Math.sin(lat1) * Math.sin(lat2) +
+    Math.cos(lat1) * Math.cos(lat2) * Math.cos(lon2 - lon1);
+  const delta = Math.acos(Math.max(-1, Math.min(1, cosDelta)));
+
+  if (delta < 1e-6) {
+    return [
+      [Number(start.lat.toFixed(5)), Number(start.lon.toFixed(5))],
+      [Number(end.lat.toFixed(5)), Number(end.lon.toFixed(5))],
+    ];
+  }
+
+  const sinDelta = Math.sin(delta);
+  const count = Math.max(4, Math.min(120, Math.round(segments)));
+  const points = [];
+  for (let i = 0; i <= count; i++) {
+    const f = i / count;
+    const A = Math.sin((1 - f) * delta) / sinDelta;
+    const B = Math.sin(f * delta) / sinDelta;
+    const x = A * Math.cos(lat1) * Math.cos(lon1) + B * Math.cos(lat2) * Math.cos(lon2);
+    const y = A * Math.cos(lat1) * Math.sin(lon1) + B * Math.cos(lat2) * Math.sin(lon2);
+    const z = A * Math.sin(lat1) + B * Math.sin(lat2);
+    const lat = toDeg(Math.atan2(z, Math.hypot(x, y)));
+    const lon = toDeg(Math.atan2(y, x));
+    points.push([Number(lat.toFixed(5)), Number(lon.toFixed(5))]);
+  }
+  return points;
+}
+
+export function samplePolylineLatLng(points = [], ratio = 0) {
+  if (!Array.isArray(points) || points.length === 0) {
+    return null;
+  }
+  if (points.length === 1 || ratio <= 0) {
+    return { lat: points[0][0], lon: points[0][1], index: 0 };
+  }
+  const clamped = Math.max(0, Math.min(1, Number(ratio) || 0));
+  if (clamped >= 1) {
+    const last = points[points.length - 1];
+    return { lat: last[0], lon: last[1], index: points.length - 1 };
+  }
+
+  const segLengths = [];
+  let total = 0;
+  for (let i = 1; i < points.length; i++) {
+    const dLat = points[i][0] - points[i - 1][0];
+    const dLon = points[i][1] - points[i - 1][1];
+    const len = Math.hypot(dLat, dLon);
+    segLengths.push(len);
+    total += len;
+  }
+
+  if (total <= 0) {
+    return { lat: points[0][0], lon: points[0][1], index: 0 };
+  }
+
+  let target = total * clamped;
+  for (let i = 0; i < segLengths.length; i++) {
+    if (target <= segLengths[i] || i === segLengths.length - 1) {
+      const t = segLengths[i] > 0 ? target / segLengths[i] : 0;
+      const p0 = points[i];
+      const p1 = points[i + 1];
+      return {
+        lat: p0[0] + (p1[0] - p0[0]) * t,
+        lon: p0[1] + (p1[1] - p0[1]) * t,
+        index: i,
+      };
+    }
+    target -= segLengths[i];
+  }
+  const last = points[points.length - 1];
+  return { lat: last[0], lon: last[1], index: points.length - 1 };
+}
+

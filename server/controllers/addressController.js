@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 import { Address } from '../models/index.js';
 import { safeText } from '../middleware/auth.js';
 import { isValidPostalCode } from '../shared/shippingRules.js';
+import { sanitizeCoordinates } from '../shared/logisticsIntelligence.js';
 
 function validateAddressInput(body = {}) {
   const contactName = safeText(body.contactName, 100);
@@ -13,6 +14,7 @@ function validateAddressInput(body = {}) {
   const postalCode = safeText(body.postalCode, 16);
   const country = safeText(body.country, 60) || 'India';
   const label = safeText(body.label, 40) || 'Saved Address';
+  const coordinates = sanitizeCoordinates(body.coordinates);
 
   if (!contactName || !phone || !line1 || !city || !state || !postalCode) {
     return { error: 'Contact name, phone, street line, city, state, and postal code are required.' };
@@ -21,7 +23,18 @@ function validateAddressInput(body = {}) {
     return { error: 'Please enter a valid 4 to 10 character postal code.' };
   }
   return {
-    data: { contactName, phone, line1, line2, city, state, postalCode, country, label },
+    data: {
+      contactName,
+      phone,
+      line1,
+      line2,
+      city,
+      state,
+      postalCode,
+      country,
+      label,
+      ...(coordinates ? { coordinates } : {}),
+    },
   };
 }
 

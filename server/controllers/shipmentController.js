@@ -31,6 +31,7 @@ import {
   calculateInsurancePremium,
   computeSlaDueAt,
   generateHandoverOtp,
+  sanitizeCoordinates,
 } from '../shared/logisticsIntelligence.js';
 
 function sanitizeShipmentAddress(addr = {}, label = 'Address') {
@@ -42,6 +43,7 @@ function sanitizeShipmentAddress(addr = {}, label = 'Address') {
   const state = safeText(addr.state, 80);
   const postalCode = safeText(addr.postalCode, 16);
   const country = safeText(addr.country, 60) || 'India';
+  const coordinates = sanitizeCoordinates(addr.coordinates);
 
   if (!contactName || !phone || !line1 || !city || !state || !postalCode) {
     return { error: `${label}: contact name, phone, street address, city, state, and postal code are required.` };
@@ -50,7 +52,17 @@ function sanitizeShipmentAddress(addr = {}, label = 'Address') {
     return { error: `${label}: please enter a valid postal code for ${country}.` };
   }
   return {
-    data: { contactName, phone, line1, line2, city, state, postalCode, country },
+    data: {
+      contactName,
+      phone,
+      line1,
+      line2,
+      city,
+      state,
+      postalCode,
+      country,
+      ...(coordinates ? { coordinates } : {}),
+    },
   };
 }
 
@@ -278,7 +290,8 @@ export async function createShipment(req, res, next) {
       paymentStatus: 'Paid',
       currentStatus: 'Booked',
       pickupSchedule: scheduleParsed.data,
-      handoverOtp: generateHandoverOtp(),
+      pickupOtp: generateHandoverOtp(),
+      handoverOtp: '',
       declaredValue,
       insurancePremium,
       carbonKg,
@@ -387,6 +400,8 @@ export async function createBulkShipments(req, res, next) {
         paymentStatus: 'Paid',
         currentStatus: 'Booked',
         pickupSchedule: row.pickupSchedule,
+        pickupOtp: generateHandoverOtp(),
+        handoverOtp: '',
       });
 
       await TrackingEvent.create({
@@ -601,7 +616,13 @@ export async function getShipmentById(req, res, next) {
       .sort({ eventAt: 1 })
       .lean();
 
-    res.json({ shipment, events });
+    const safeShipment = { ...shipment };
+    if (req.user.role === 'staff' || !isOwner) {
+      delete safeShipment.pickupOtp;
+      delete safeShipment.handoverOtp;
+    }
+
+    res.json({ shipment: safeShipment, events });
   } catch (err) {
     next(err);
   }
